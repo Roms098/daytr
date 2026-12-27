@@ -2,13 +2,14 @@
 name: desk
 description: >-
   The crypto trading desk's front door. Use for every crypto trading request:
-  "open the desk", "start my trading day", "what should I trade", "day trade
+  "open the desk",
+  "terminal", "start my trading day", "what should I trade", "day trade
   BTC", "find me a setup", "vibe trade this idea", "test my strategy", "is this
   a good entry", "how am I doing", "close the
   desk", "read this chart", "Pocket Option", "orderflow", "footprint", "EMA cross". Refreshes the market,
-  updates practice trades, draws the dashboard, and routes to the right
+  updates practice trades, draws the terminal screen, and routes to the right
   crypto-* skill.
-argument-hint: "[open | day COIN | chart COIN | vibe IDEA | review | close]"
+argument-hint: "[open | terminal | day COIN | chart COIN | vibe IDEA | review | close]"
 ---
 
 # desk
@@ -18,6 +19,7 @@ Run from the project root:
 ```bash
 python3 "${CLAUDE_SKILL_DIR}/desk.py" start   # refresh everything, draw crypto/desk.html
 python3 "${CLAUDE_SKILL_DIR}/desk.py" dash    # redraw from saved data
+python3 "${CLAUDE_SKILL_DIR}/desk.py" term    # the same screen as text
 python3 "${CLAUDE_SKILL_DIR}/indicators.py" BTC --tf 15m   # four indicators, their record, a chart
 ```
 
@@ -29,6 +31,13 @@ come from the tools, never from memory.
 Run `start`. Report the mode, open trades, loss room left today, what is moving,
 and the best setups with their past results. Give the user the dashboard file.
 If a step failed, say which data is missing. Do not fill the gap with a guess.
+
+## Terminal
+
+"Terminal" means the desk's screen. Run `start` if the last scan is over an hour
+old, then `term`, and put its output in a code block. Also give the user
+`crypto/desk.html`, the full page with charts. Its command line jumps between
+coins and screens; `day BTC` there only copies the text to send to Claude.
 
 ## Indicators and orderflow
 

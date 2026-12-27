@@ -4,14 +4,16 @@ A crypto day-trading desk for Claude Code. It starts with practice money.
 
 | Say | What you get |
 | --- | --- |
-| `/desk` | Market, setups, open trades and a dashboard |
+| `/desk` | Market, setups, open trades and the terminal page |
+| `/desk terminal` | The same screen as text, inside Claude Code |
 | `/desk day BTC` | A full plan with entry, stop, target and size, or "no trade" |
 | `/desk chart BTC` | Four indicators, a footprint, and how each did in the past |
 | `/desk` with a chart screenshot | A read of that chart, Pocket Option included |
 | `/desk vibe buy dips when BTC is trending up` | Your idea as exact rules, tested on past prices |
 | `/desk review` | Win rate, average result and worst drop |
 
-The dashboard is `crypto/desk.html`. Your settings are in `crypto/config.json`:
+The terminal page is `crypto/desk.html`: type `ETH`, `flow`, `trades` or `day BTC`
+in its command line. Your settings are in `crypto/config.json`:
 $1,000 practice account, $10 maximum loss per trade, $30 per day, no leverage.
 
 The `crypto/` folder stays out of git because this repository is public. In a
@@ -39,3 +41,4 @@ The `crypto-*` skills come from
 [crypto-trader-skill](https://github.com/syedishaq7262-svg/crypto-trader-skill)
 at commit `614fc55`, MIT licence (`.claude/skills/crypto-setup/LICENSE`).
 Needs Python 3.8 or newer and nothing else.
+The typeface is IBM Plex Sans Condensed (`desk/font/LICENSE`).

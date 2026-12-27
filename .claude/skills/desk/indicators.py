@@ -312,7 +312,7 @@ def record_words(r):
 
 
 def last_words(s):
-    return "none" if not s else "%s, %s" % (s["side"].upper(), "on the last candle" if not s["bars_ago"] else "%d candles ago" % s["bars_ago"])
+    return "none" if not s else "%s, %s" % (s["side"].upper(), "on the last candle" if not s["bars_ago"] else "%d candle%s ago" % (s["bars_ago"], "" if s["bars_ago"] == 1 else "s"))
 
 
 # ---------------------------------------------------------------- chart
@@ -423,7 +423,7 @@ def page(res, bars, ind, foot, simulated=False):
 <p class="mute">Past results use every signal since %s: in at the next open, stop 2 ATR, target twice the risk. R is the amount risked. Funding is not counted.</p></section>
 <section><h2>Chart</h2><div class="key"><span><i style="color:var(--e9)"></i>EMA 9</span><span><i style="color:var(--e21)"></i>EMA 21</span><span><i style="color:var(--e55)"></i>EMA 55</span><span><i style="color:var(--trend);border-top-style:dashed"></i>Adaptive trend</span><span>▲ buy, ▼ sell: E EMA, S Sniper, T Trend, F Orderflow</span></div>
 <p id="read" class="mute">Point at or tap a candle for its numbers.</p><div class="scroll new">%s</div></section>
-<section><h2>Footprint: sold × bought, in dollars</h2><p class="mute">Outlined: the busiest price of that candle. ▲ or ▼: one side at least 3 times the other. This is what traded, not orders waiting.</p>%s</section>
+<section><h2>Footprint: sold × bought, in dollars</h2><p class="mute">Outlined: the busiest price of that candle. ▲ buying is at least 3 times the selling one price below. ▼ selling is at least 3 times the buying one price above. This is what traded, not orders waiting.</p>%s</section>
 </main><script>%s</script></html>""" % (
         esc(res["coin"]), esc(res["tf"]), CSS, esc(res["coin"]), esc(res["tf"]), esc(cc.fmt_utc(res["as_of"])), esc(cc.fmt_price(res["price"])),
         '<section class="warn">SIMULATED DATA: every number here is made up.</section>' if simulated else "", rows, esc(cc.fmt_utc(res["from"])),
@@ -448,6 +448,8 @@ def main():
         with open(path, "w", encoding="utf-8") as fh:
             fh.write(page(res, bars, ind, foot))
         res["chart"] = os.path.basename(path)
+        res["chart_html"] = chart_svg(bars, ind)
+        res["foot_html"] = foot_table(foot, a.tf) if foot else "<p>No footprint: %s</p>" % esc(res["footprint_error"] or "no trades")
         done.append(res)
         cc.out("%s %s at %s | %s" % (res["coin"], a.tf, cc.fmt_price(res["price"]), os.path.abspath(path)))
         for r in res["indicators"]:

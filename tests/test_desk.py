@@ -6,6 +6,7 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, ".claude", "skills", "desk"))
 import desk  # noqa: E402
+import terminal  # noqa: E402
 
 CFG = {"account_usd": 1000, "max_daily_loss_usd": 30, "paper": True}
 NOW = 1791472500000
@@ -25,7 +26,7 @@ class Desk(unittest.TestCase):
     def test_daily_limit_reached(self):
         s = desk.summarise([trade(-35)], CFG, NOW)
         self.assertEqual(s["loss_left"], 0)
-        self.assertIn("STOP: daily limit reached", desk.render(s, CFG, [], None, None, NOW, []))
+        self.assertIn("STOP: daily limit reached", terminal.render(s, CFG, [], None, None, NOW, []))
 
     def test_real_trades_stay_out_of_practice_results(self):
         s = desk.summarise([trade(500, paper=False)], CFG, NOW)
@@ -33,17 +34,25 @@ class Desk(unittest.TestCase):
 
     def test_empty_desk_and_live_label(self):
         s = desk.summarise([], CFG, NOW)
-        self.assertIn(">PRACTICE<", desk.render(s, CFG, [], None, None, NOW, []))
-        self.assertIn(">REAL MONEY<", desk.render(s, dict(CFG, paper=False), [], None, None, NOW, []))
+        self.assertIn(">PRACTICE<", terminal.render(s, CFG, [], None, None, NOW, []))
+        self.assertIn(">REAL MONEY<", terminal.render(s, dict(CFG, paper=False), [], None, None, NOW, []))
 
     def test_headlines_cannot_inject_html(self):
         pulse = {"as_of": NOW, "up": [{"coin": "X", "price": 1, "change": 0.1, "headline": {"title": "<script>bad()</script>"}}]}
-        page = desk.render(desk.summarise([], CFG, NOW), CFG, [], pulse, None, NOW, [])
+        page = terminal.render(desk.summarise([], CFG, NOW), CFG, [], pulse, None, NOW, [])
         self.assertNotIn("<script>bad", page)
 
     def test_old_scan_is_marked(self):
-        page = desk.render(desk.summarise([], CFG, NOW), CFG, [], None, {"as_of": NOW - 2 * 3600000, "candidates": []}, NOW, [])
+        page = terminal.render(desk.summarise([], CFG, NOW), CFG, [], None, {"as_of": NOW - 2 * 3600000, "candidates": []}, NOW, [])
         self.assertIn("OLD, refresh before using", page)
+
+    def test_text_screen(self):
+        s = desk.summarise([trade(-35)], CFG, NOW)
+        pulse = {"as_of": NOW, "up": [{"coin": "X", "price": 1, "change": 0.1, "headline": {"title": "a\x1b[31mb" + "c" * 300}}]}
+        out = terminal.text(s, CFG, [], pulse, None, NOW, [])
+        self.assertIn("STOP: daily limit reached", out)
+        self.assertNotIn("\x1b", out)
+        self.assertLessEqual(max(map(len, out.splitlines())), 100)
 
     def test_config_is_never_overwritten(self):
         old = os.environ.get("CRYPTO_DIR")
