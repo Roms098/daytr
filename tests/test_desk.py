@@ -54,6 +54,17 @@ class Desk(unittest.TestCase):
         self.assertNotIn("\x1b", out)
         self.assertLessEqual(max(map(len, out.splitlines())), 100)
 
+    def test_text_fits_a_phone_shell(self):
+        row = {"name": "Sniper 10-point", "last": {"side": "sell", "bars_ago": 0}, "record": {"avg_r": -0.07, "n": 76}}
+        doc = {"as_of": NOW, "coins": [{"coin": "BTC", "tf": "15m", "price": 49111, "indicators": [row]}]}
+        old = os.environ.get("COLUMNS")
+        os.environ["COLUMNS"] = "45"
+        try:
+            out = terminal.text(desk.summarise([trade(-3)], CFG, NOW), CFG, [], None, None, NOW, [], ind_doc=doc)
+        finally:
+            os.environ.pop("COLUMNS") if old is None else os.environ.update(COLUMNS=old)
+        self.assertLessEqual(max(map(len, out.splitlines())), 45)
+
     def test_config_is_never_overwritten(self):
         old = os.environ.get("CRYPTO_DIR")
         with tempfile.TemporaryDirectory() as d:

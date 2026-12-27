@@ -39,6 +39,11 @@ old, then `term`, and put its output in a code block. Also give the user
 `crypto/desk.html`, the full page with charts. Its command line jumps between
 coins and screens; `day BTC` there only copies the text to send to Claude.
 
+On a phone, publish `crypto/desk.html` as a private artifact titled "Crypto
+terminal" so it opens as a link. Look for that title in the user's artifacts and
+update it instead of making a second one. Live prices cannot load inside an
+artifact, so say when the scan was made. Never share it for the user.
+
 ## Indicators and orderflow
 
 `indicators.py COIN... --tf 5m|15m|1h` reads the EMA 9/21 cross, the 10-point

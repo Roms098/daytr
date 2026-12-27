@@ -37,6 +37,7 @@ svg{width:100%;height:auto;display:block}.chart svg{min-width:760px}svg text{fil
 .foot{font-size:13px}.foot td,.foot th{padding:2px 7px;text-align:center;border:1px solid var(--rule);white-space:nowrap}.foot td:last-child{white-space:nowrap;min-width:0}.foot tbody th{position:sticky;left:0;background:var(--card)}.foot td.poc{outline:2px solid var(--cmd);outline-offset:-2px}.foot b.b{color:var(--up)}.foot b.s{color:var(--down)}
 .base{stroke:var(--mute);stroke-dasharray:3 4}.line{fill:none;stroke:var(--cmd);stroke-width:2}.dot{fill:var(--cmd)}.cross{stroke:var(--mute)}#tip{position:absolute;top:0;background:var(--ink);color:var(--bg);padding:3px 8px;font-size:14px;pointer-events:none}
 nav{display:none}
+@media(max-height:480px){.bar{position:static}}
 @media(max-width:820px){main,.half{grid-template-columns:minmax(0,1fr)}body{padding-bottom:calc(58px + env(safe-area-inset-bottom))}
 .js [data-tab]{display:none}.js[data-show=chart] [data-tab=chart],.js[data-show=flow] [data-tab=flow],.js[data-show=trades] [data-tab=trades],.js[data-show=market] [data-tab=market]{display:block}
 .js .half{display:contents}nav{display:grid;grid-template-columns:repeat(4,1fr);position:fixed;bottom:0;left:0;right:0;z-index:3;background:var(--bg);border-top:1px solid var(--rule);padding-bottom:env(safe-area-inset-bottom)}
@@ -44,7 +45,7 @@ nav button{background:none;border:0;border-top:3px solid transparent;min-height:
 """
 
 JS = """
-const R=document.documentElement,$=q=>[...document.querySelectorAll(q)],said=document.getElementById('said'),box=document.getElementById('c');R.classList.add('js');
+const HERE=location.protocol=='http:'&&location.hostname=='127.0.0.1'||location.hostname=='localhost';const R=document.documentElement,$=q=>[...document.querySelectorAll(q)],said=document.getElementById('said'),box=document.getElementById('c');R.classList.add('js');
 const say=t=>{said.textContent=t;said.hidden=!t},right=()=>$('.new').forEach(x=>x.scrollLeft=x.scrollWidth);let coin=($('[data-pick]')[0]||{dataset:{}}).dataset.pick;
 function tab(t){R.dataset.show=t;$('nav button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.go==t));right();if(innerWidth>820){const e=document.querySelector('[data-tab='+t+']');e&&e.scrollIntoView({block:'center'})}else scrollTo(0,0)}
 function pick(c){coin=c;$('[data-coin]').forEach(e=>e.hidden=e.dataset.coin!=c);$('[data-pick]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.pick==c));right()}
@@ -55,13 +56,16 @@ if($('[data-pick]').some(b=>b.dataset.pick==u)){pick(u);return tab('chart')}
 const go={CHART:'chart',FLOW:'flow',ORDERFLOW:'flow',TRADES:'trades',POSITIONS:'trades',MARKET:'market',NEWS:'market',SETUPS:'market'}[u];if(go)return tab(go);
 if(['DAY','CHART','VIBE','REVIEW','OPEN','CLOSE'].includes(w[0])){const x='/desk '+t.toLowerCase().replace(/^(day|chart) (.+)/,(m,a,b)=>a+' '+b.toUpperCase());const ask='Send this to Claude: '+x;
 return navigator.clipboard?navigator.clipboard.writeText(x).then(()=>say(ask+' (copied)'),()=>say(ask)):say(ask)}
-say('Not a command. Try a coin on screen, chart, flow, trades, market, or day BTC.')};
+if(u=='SCAN'){if(!HERE)return say('Send this to Claude: /desk');return fetch('/scan',{method:'POST',headers:{'X-Desk':'1'}}).then(()=>say('Scanning. The page updates in about half a minute.'),()=>say('Termux has stopped. Run ./start.sh again.'))}
+say('Not a command. Try a coin on screen, chart, flow, trades, market, scan, or day BTC.')};
 document.addEventListener('keydown',e=>{if(e.key=='/'&&document.activeElement!=box){e.preventDefault();box.focus()}});
 const SIM=R.dataset.sim=='1',live=document.getElementById('live');
-async function tick(){if(document.hidden)return;let ok=0;await Promise.all($('[data-pick]').map(async b=>{try{const r=await fetch('https://data-api.binance.vision/api/v3/ticker/price?symbol='+b.dataset.pick+'USDT',{signal:AbortSignal.timeout(6000)}),p=+(await r.json()).price;
-if(p>0){b.querySelector('span').textContent=p.toLocaleString('en-US',{minimumFractionDigits:p<100?3:1,maximumFractionDigits:p<1?6:p<100?3:1});ok++}}catch(e){}}));
+async function tick(){if(document.hidden)return;let ok=0;await Promise.all($('[data-pick]').map(async b=>{const stop=new AbortController(),late=setTimeout(()=>stop.abort(),6000);try{const r=await fetch('https://data-api.binance.vision/api/v3/ticker/price?symbol='+b.dataset.pick+'USDT',{signal:stop.signal}),p=+(await r.json()).price;
+if(p>0){b.querySelector('span').textContent=p.toLocaleString('en-US',{minimumFractionDigits:p<100?3:1,maximumFractionDigits:p<1?6:p<100?3:1});ok++}}catch(e){}clearTimeout(late)}));
 live.textContent=ok?'Coin prices are live. Everything else is from the scan.':'Prices are from the scan. Live prices cannot load here.';return ok}
-if(!SIM&&$('[data-pick]').length)tick().then(ok=>ok&&setInterval(tick,5000));if(coin)pick(coin);tab('chart');scrollTo(0,0);
+if(!SIM&&$('[data-pick]').length)tick().then(ok=>ok&&setInterval(tick,5000));let was={};try{was=JSON.parse(sessionStorage.desk||'{}')}catch(e){}
+if($('[data-pick]').some(b=>b.dataset.pick==was.coin))coin=was.coin;if(coin)pick(coin);if(innerWidth>820)R.dataset.show='chart';else tab(was.tab||'chart');right();scrollTo(0,was.y||0);
+if(HERE){let stamp;setInterval(async()=>{try{const s=await(await fetch('/state')).json();if(stamp&&s.stamp!=stamp&&!s.busy&&!box.value){try{sessionStorage.desk=JSON.stringify({coin,tab:R.dataset.show,y:scrollY})}catch(e){}location.reload()}stamp=stamp||s.stamp}catch(e){}},5000)}
 """
 
 
@@ -152,8 +156,8 @@ def render(s, cfg, positions, pulse, scout, now, notes, simulated=False, ind_doc
     acct = "".join('<div><dt>%s</dt><dd%s>%s</dd></div>' % (esc(k), ' class="hit-limit"' if v.startswith("STOP") else "", esc(v)) for k, v in account(s))
     picks = "".join('<button type="button" data-pick="%s" aria-pressed="false"><b>%s</b><span>%s</span></button>' % (
         esc(c["coin"]), esc(c["coin"]), esc(d.price(c["price"]))) for c in coins)
-    return """<!doctype html><html lang="en" data-sim="%d"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Crypto terminal</title><style>%s%s</style>
-<div class="bar"><form class="cmd" id="f"><label for="c">Go</label><input id="c" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="ETH, flow, trades, day BTC"><span class="mode%s">%s</span></form>
+    return """<!doctype html><html lang="en" data-sim="%d"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Crypto terminal</title><meta name="claude:search" content="Crypto trading terminal for practice money. Shows candles with four indicators, orderflow by price, open and closed practice trades, setups, movers and news, with coin tabs and a command line on a dark navy screen."><meta name="theme-color" content="#071525"><style>%s%s</style></head><body>
+<div class="bar"><form class="cmd" id="f"><label for="c">Go</label><input id="c" autocomplete="off" autocapitalize="off" enterkeyhint="go" spellcheck="false" placeholder="ETH, flow, trades, day BTC"><span class="mode%s">%s</span></form>
 <div id="said" role="status" hidden></div>%s<div class="coins">%s</div></div>
 <main><section data-tab="chart">%s<p class="mute" id="live">Prices are from the scan.</p></section>
 <section data-tab="chart">%s</section>
@@ -163,7 +167,7 @@ def render(s, cfg, positions, pulse, scout, now, notes, simulated=False, ind_doc
 <div class="half"><section data-tab="trades"><h2>Balance after each trade</h2>%s</section><section data-tab="trades"><h2>Closed trades</h2>%s</section></div>
 <div class="half"><section data-tab="market"><h2>Setups<span>%s</span></h2><p class="mute">%s None of these has a proven edge.</p>%s</section>
 <section data-tab="market"><h2>Movers and news<span>%s</span></h2><p class="mute">%s</p>%s</section></div></main>
-<nav aria-label="Screens">%s</nav><script>%s%s</script></html>""" % (
+<nav aria-label="Screens">%s</nav><script>%s%s</script></body></html>""" % (
         simulated, fonts(), CSS, " live" if live else "", "REAL MONEY" if live else "PRACTICE",
         "".join('<p class="warn">%s</p>' % esc(w) for w in warnings(s, notes, simulated)), picks, chart, signals, flow, d.when(now), acct,
         d.table(["Mode", "Coin", "Side", "Entry", "Now", "Result", "Stop", "Target", "Out by"], position_rows(positions), "No open trades. Send Claude /desk day BTC for a plan."),
@@ -179,12 +183,12 @@ def render(s, cfg, positions, pulse, scout, now, notes, simulated=False, ind_doc
 
 def text(s, cfg, positions, pulse, scout, now, notes, simulated=False, ind_doc=None, color=False):
     """The same screen for a shell. At most `width` characters across."""
-    width = max(60, min(shutil.get_terminal_size((78, 24)).columns, 100))
+    width = max(40, min(shutil.get_terminal_size((78, 24)).columns, 100))
     paint = lambda code, x: "\033[%sm%s\033[0m" % (code, x) if color else x
     clean = lambda x: "".join(ch for ch in str(x) if ch.isprintable())        # a headline cannot send control codes
     cut = lambda x: clean(x) if len(clean(x)) <= width else clean(x)[:width - 3] + "..."
     out = []
-    head = lambda t, more="": out.append("\n" + paint("1;33", t) + ("  " + more if more else ""))
+    head = lambda t, more="": out.append("\n" + paint("1;33", t) + ("  " + clean(more)[:width - len(t) - 2] if more else ""))
 
     def rows(heads, body, empty):
         if not body:
@@ -198,15 +202,18 @@ def text(s, cfg, positions, pulse, scout, now, notes, simulated=False, ind_doc=N
     out.append("=" * width)
     out.extend(paint("1;31", "! " + cut(w)) for w in warnings(s, notes, simulated))
     acct = ["%s %s" % x for x in account(s)]
-    out.extend(["   ".join(acct[:3]), "   ".join(acct[3:])])
+    per = 3 if width >= 70 else 2
+    out.extend(cut("   ".join(acct[i:i + per])) for i in range(0, len(acct), per))
     head("SIGNALS", age(ind_doc, now))
     for c in (ind_doc or {}).get("coins", []):
         out.append(paint("1", "%s %s" % (c["coin"], d.price(c["price"]))) + "  %s candles" % c["tf"])
         for r in c["indicators"]:
             side = r["last"]["side"] if r["last"] else ""
             words = ind.last_words(r["last"]).replace(" candles ago", " ago").replace(" candle ago", " ago")
-            out.append("  %-15s %s past %s, %d trades" % (r["name"], paint("32" if side == "buy" else "31" if side else "0", words.ljust(24)),
-                                                      signed_r(r["record"]["avg_r"]), r["record"]["n"]))
+            words = words if width >= 64 else words.replace("on the last candle", "now")
+            past = "past %s, %d trades" if width >= 64 else "%s of %d"
+            out.append("  %-15s %s %s" % (r["name"], paint("32" if side == "buy" else "31" if side else "0", words.ljust(24 if width >= 64 else 12)),
+                                          past % (signed_r(r["record"]["avg_r"]), r["record"]["n"])))
     if not (ind_doc or {}).get("coins"):
         out.append("No readings yet.")
     head("OPEN TRADES")
@@ -215,7 +222,7 @@ def text(s, cfg, positions, pulse, scout, now, notes, simulated=False, ind_doc=N
     rows(["Coin", "Side", "Setup", "Entry", "Stop", "Target", "Past"], setup_rows(scout), "None. Not trading is fine.")
     head("MARKET", mood(pulse))
     rows(["Coin", "Price", "24h", "Headline"], mover_rows(pulse), "No scan yet.")
-    out.append("\nPast results are after costs. No setup or signal here has a proven edge.")
+    out.append("\nPast results are after costs.\nNo setup or signal has a proven edge.")
     return "\n".join(out)
 
 

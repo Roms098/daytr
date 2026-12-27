@@ -42,3 +42,5 @@ The `crypto-*` skills come from
 at commit `614fc55`, MIT licence (`.claude/skills/crypto-setup/LICENSE`).
 Needs Python 3.8 or newer and nothing else.
 The typeface is IBM Plex Sans Condensed (`desk/font/LICENSE`).
+
+To run the terminal on an Android phone, see [TERMUX.md](TERMUX.md).
