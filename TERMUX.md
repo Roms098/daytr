@@ -30,6 +30,26 @@ cd ~/daytr && ./start.sh
 - For an app icon: Chrome menu, then Add to Home screen. Termux must be running.
 - It uses port 8790, so it can run beside the `ptesting` desk (8787).
 
+## Trade (practice money)
+
+Type in the page's command line, tap Buy or Sell on the Chart tab, or run
+`./start.sh trade` to type inside Termux.
+
+| Type | What happens |
+|---|---|
+| `buy btc` | A ticket for a trade that wins if BTC rises |
+| `sell eth` | A ticket for a trade that wins if ETH falls |
+| `buy btc stop 2% target 3R hold 4h risk 0.5` | The same, with your own settings |
+| `yes` or `no` | Places the ticket on screen, or drops it |
+| `close btc` | Asks, then closes at the price now |
+| `stop btc 48900` | Moves the stop closer |
+| `positions`, `account`, `help` | What it says |
+
+Each ticket is replayed 10,000 times on past prices and says if it loses on
+average. The size comes from the limits in `crypto/config.json`, and a trade that
+breaks them is blocked. Stops and targets are checked every minute while
+`./start.sh` runs, and caught up from past candles when you start it again.
+
 ## Update
 
 ```sh
@@ -42,6 +62,5 @@ They are separate from the trades Claude records in a cloud session.
 ## If something is missing
 
 The top of the page names the part that failed. Some countries and mobile
-networks block Binance, which feeds the indicators and orderflow; setups come
-from Hyperliquid. Planning and placing practice trades is still done by asking
-Claude; the page never places orders.
+networks block Binance, which feeds the indicators and orderflow; setups and
+practice trades use Hyperliquid when Binance is blocked.

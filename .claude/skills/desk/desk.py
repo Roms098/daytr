@@ -9,12 +9,17 @@ It never places, changes or approves an order. Only crypto-broker can.
 """
 
 import argparse
+try:
+    import fcntl
+except ImportError:          # Windows
+    fcntl = None
 import html
 import json
 import os
 import shutil
 import subprocess
 import sys
+import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
@@ -30,8 +35,12 @@ esc = lambda x: html.escape(str(x), quote=True)
 
 def tool(folder, script, *args):
     """Run one of the pack's tools. (exit code, stdout, stderr)."""
-    p = subprocess.run([sys.executable, os.path.join(SKILLS, folder, script)] + list(args),
-                       capture_output=True, text=True)
+    os.makedirs(cc.workdir(), exist_ok=True)
+    with open(cc.wpath("broker.lock"), "w") as lock:
+        if folder == "crypto-broker" and fcntl:          # a scan and a trade must not rewrite positions.json at once
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        p = subprocess.run([sys.executable, os.path.join(SKILLS, folder, script)] + list(args),
+                           capture_output=True, text=True)
     return p.returncode, p.stdout, p.stderr
 
 
@@ -117,15 +126,15 @@ def equity_svg(s):
 
 
 JS = """
-const s=document.getElementById('eq');if(s){const p=JSON.parse(s.dataset.points),c=document.getElementById('cross'),d=document.getElementById('dot'),t=document.getElementById('tip'),e=p[p.length-1];
+function eq(){const s=document.getElementById('eq');if(s){const p=JSON.parse(s.dataset.points),c=document.getElementById('cross'),d=document.getElementById('dot'),t=document.getElementById('tip'),e=p[p.length-1];
 s.addEventListener('pointermove',v=>{const b=s.getBoundingClientRect(),x=(v.clientX-b.left)*900/b.width,q=p.reduce((a,z)=>Math.abs(z.x-x)<Math.abs(a.x-x)?z:a);
 c.removeAttribute('hidden');c.setAttribute('x1',q.x);c.setAttribute('x2',q.x);d.setAttribute('cx',q.x);d.setAttribute('cy',q.y);t.hidden=false;t.textContent=q.t;
 t.style.left=Math.max(0,Math.min(b.width-t.offsetWidth,q.x*b.width/900-t.offsetWidth/2))+'px'});
-s.addEventListener('pointerleave',()=>{c.setAttribute('hidden','');t.hidden=true;d.setAttribute('cx',e.x);d.setAttribute('cy',e.y)})}
+s.addEventListener('pointerleave',()=>{c.setAttribute('hidden','');t.hidden=true;d.setAttribute('cx',e.x);d.setAttribute('cy',e.y)})}}eq();
 """
 
 
-def screen(notes=(), as_text=False):
+def screen(notes=(), as_text=False, quiet=False):
     import terminal
     cfg = cc.load_config()
     now = cc.now_ms()
@@ -145,9 +154,12 @@ def screen(notes=(), as_text=False):
         return
     path = cc.wpath("desk.html")
     os.makedirs(cc.workdir(), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as fh:
+    fd, part = tempfile.mkstemp(dir=cc.workdir(), suffix=".part")          # the server never sends half a page
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
         fh.write(terminal.render(*args, **more))
-    cc.out("Terminal page: %s" % os.path.abspath(path))
+    os.replace(part, path)
+    if not quiet:
+        cc.out("Terminal page: %s" % os.path.abspath(path))
 
 
 def start(top):
@@ -163,7 +175,7 @@ def start(top):
         results = list(pool.map(lambda x: tool(*x[1]), steps))
     for (label, _), (code, out, err) in zip(steps, results):
         cc.out("\n== %s ==\n%s" % (label, out.strip()))
-        if code:
+        if code and not (label == "Setups" and code == 1 and "Nothing on this board" in out):          # 1 there: none cheap enough to trade
             why = (err or out).strip().splitlines()
             failed.append("%s did not update: %s" % (label, why[-1] if why else "exit code %d" % code))
             cc.out(failed[-1])

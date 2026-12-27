@@ -39,6 +39,13 @@ old, then `term`, and put its output in a code block. Also give the user
 `crypto/desk.html`, the full page with charts. Its command line jumps between
 coins and screens; `day BTC` there only copies the text to send to Claude.
 
+The user can also trade in it themselves, on their own device (`./start.sh`, or
+`./start.sh trade` for a prompt; see TERMUX.md). `trade.py` runs the same exit,
+replay, size, liquidation and risk steps, shows a ticket, and places a practice
+trade when they type yes. That prompt is for the user. Never run it, or post to
+its server, to answer yes for them; in chat use the steps below. It refuses real
+money.
+
 On a phone, publish `crypto/desk.html` as a private artifact titled "Crypto
 terminal" so it opens as a link. Look for that title in the user's artifacts and
 update it instead of making a second one. Live prices cannot load inside an

@@ -2,7 +2,7 @@
 
     python3 serve.py [--port 8790] [--every 15] [--open]
 
-Only this device can open it. It never places orders. Practice mode stays whatever crypto/config.json says.
+Only this device can open it. Practice trades are placed when the user types yes to a ticket; real money is refused.
 """
 
 import argparse
@@ -13,11 +13,14 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 
 import desk as d
 import cryptocore as cc
+import trade
 
 wake = threading.Event()
+prompt = trade.Terminal()
 state = {"busy": False, "error": ""}
 
 
@@ -39,6 +42,21 @@ def loop(every):
         wake.clear()
         scan()
         wake.wait(every * 60)
+
+
+def follow():
+    """Play open practice trades forward every minute, so stops and targets are hit while you watch. Opens nothing."""
+    while True:
+        time.sleep(60)
+        try:
+            if trade.book().get("positions") and cc.load_config().get("paper", True) and not state["busy"]:
+                code, out, err = d.tool("crypto-broker", "broker.py", "sync")
+                for line in out.splitlines() if code == 0 else []:
+                    if " closed at " in line:
+                        print(line, flush=True)
+                d.screen(quiet=True)
+        except Exception as e:          # a dropped connection must not end the loop
+            print("Trades not updated: %s" % e, flush=True)
 
 
 def stamp():
@@ -89,8 +107,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         if not self.local():
             return
-        if self.path != "/scan" or self.headers.get("X-Desk") != "1":        # other sites cannot send this header
+        if self.path not in ("/scan", "/cmd") or self.headers.get("X-Desk") != "1":        # other sites cannot send this header
             self.reply(403, b"{}")
+            return
+        if self.path == "/cmd":
+            try:
+                size = int(self.headers.get("Content-Length") or 0)
+                doc = json.loads(self.rfile.read(size)) if 0 < size <= 2000 else {}
+                text, seen = str(doc["text"]), doc.get("seen")
+            except (ValueError, KeyError, TypeError, AttributeError):
+                self.reply(400, b"{}")
+                return
+            self.reply(200, json.dumps(prompt.handle(text, seen)).encode())
             return
         if not state["busy"]:
             state["busy"] = True
@@ -99,7 +127,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
 
 def main():
-    p = argparse.ArgumentParser(description="Show the desk on this device and keep it fresh. Never places orders.")
+    p = argparse.ArgumentParser(description="Show the desk on this device, keep it fresh, and take practice trades.")
     p.add_argument("--port", type=int, default=8790)
     p.add_argument("--every", type=float, default=15, help="minutes between scans, at least 5 (default 15)")
     p.add_argument("--open", action="store_true", help="open the page in the phone's browser")
@@ -111,6 +139,7 @@ def main():
     url = "http://127.0.0.1:%d" % a.port
     print("Crypto terminal: %s\nStop with Ctrl+C." % url, flush=True)
     threading.Thread(target=loop, args=(max(5, a.every),), daemon=True).start()
+    threading.Thread(target=follow, daemon=True).start()
     if a.open and shutil.which("termux-open-url"):
         subprocess.Popen(["termux-open-url", url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
