@@ -14,7 +14,7 @@ A crypto day-trading desk for Claude Code. It starts with practice money.
 
 The terminal page is `crypto/desk.html`: type `ETH`, `flow`, `trades` or `day BTC`
 in its command line. Your settings are in `crypto/config.json`:
-$1,000 practice account, $10 maximum loss per trade, $30 per day, no leverage.
+$100 practice account, $1 maximum loss per trade, $3 per day, no leverage.
 
 The `crypto/` folder stays out of git because this repository is public. In a
 cloud session it disappears with the session, so run the desk on your own

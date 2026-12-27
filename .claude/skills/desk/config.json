@@ -1,9 +1,9 @@
 {
   "_about": "Starting settings for the desk. desk.py copies this to crypto/config.json once and never overwrites it. Edit that copy, not this one.",
   "venue": "auto",
-  "account_usd": 1000,
-  "max_loss_per_trade_usd": 10,
-  "max_daily_loss_usd": 30,
+  "account_usd": 100,
+  "max_loss_per_trade_usd": 1,
+  "max_daily_loss_usd": 3,
   "max_trades_per_day": 4,
   "max_open_positions": 2,
   "min_reward_risk": 1.5,

@@ -152,7 +152,7 @@ def screen(notes=(), as_text=False):
 
 def start(top):
     if init_config():
-        cc.out("Created crypto/config.json: practice mode, $1,000 account, $10 max loss a trade, $30 a day, no leverage.")
+        cc.out("Created crypto/config.json: practice mode, $100 account, $1 max loss a trade, $3 a day, no leverage.")
     cfg = cc.load_config()
     cc.out("Mode: %s" % ("PRACTICE" if cfg.get("paper", True) else "REAL MONEY"))
     failed = []
