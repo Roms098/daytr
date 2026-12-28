@@ -9,15 +9,18 @@ import argparse
 import http.server
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
 import threading
 import time
+import urllib.parse
 
 import desk as d
 import cryptocore as cc
 import auto
+import live
 import timed
 import trade
 
@@ -42,8 +45,8 @@ def scan():
 def fresh_calls(old):
     """Coins that turned to long or short since the last scan, as text for the page."""
     doc = cc.read_json(cc.wpath("auto.json"), None) or {"coins": []}
-    calls = dict((r["coin"], (r["state"], r["candle"] - r["hours"] * auto.HOUR)) for r in doc["coins"] if r["state"] in ("long", "short"))
-    new = [r["coin"] for r in doc["coins"] if r["coin"] in calls and old.get(r["coin"]) != calls[r["coin"]]]
+    calls = dict((r["coin"], (r["state"], r["candle"] - r["hours"] * auto.HOUR, r["price"])) for r in doc["coins"] if r["state"] in ("long", "short"))
+    new = [r["coin"] for r in doc["coins"] if r["coin"] in calls and old.get(r["coin"], ())[:2] != calls[r["coin"]][:2]]
     return calls, "\n".join("%s: %s now. For a ticket with SL and TP, type: auto %s" % (c, calls[c][0].upper(), c.lower()) for c in new)
 
 
@@ -55,6 +58,7 @@ def loop(every):
         try:
             calls, text = fresh_calls(calls)
             if text:
+                live.note_calls([(c, calls[c][0], calls[c][2]) for c in calls if "%s: " % c in text])
                 tell(text + "\n" + auto.record_line())
         except Exception as e:
             print("Long or short not updated: %s" % e, flush=True)
@@ -90,7 +94,7 @@ def stamp():
 
 
 WAIT = b"""<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta http-equiv="refresh" content="4">
-<title>Crypto terminal</title><body style="background:#071525;color:#ffb84d;font:18px sans-serif;padding:24px">First scan is running. This page opens by itself in about half a minute."""
+<title>Crypto terminal</title><body style="background:#1d1a17;color:#ff9a6b;font:18px sans-serif;padding:24px">First scan is running. This page opens by itself in about half a minute."""
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -103,7 +107,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.wfile.write(body)
+        except ConnectionError:
+            pass          # the page was closed before the answer was ready
 
     def local(self):
         """Refuse a website that points its own name at this device."""
@@ -124,6 +131,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.reply(200, WAIT, "text/html")
         elif self.path == "/state":
             self.reply(200, json.dumps(dict(state, stamp=str(stamp()), news_new=time.time() - state["news_at"] < 60)).encode())
+        elif self.path.startswith("/live?"):
+            q = dict(urllib.parse.parse_qsl(self.path[6:]))
+            try:
+                if not re.fullmatch(r"[A-Za-z0-9]{1,20}", q.get("coin", "")):
+                    raise cc.CryptoError("That is not a coin code")
+                self.reply(200, json.dumps(live.snapshot(q["coin"], q.get("tf", "1m"))).encode())
+            except (cc.CryptoError, KeyError, ValueError, TypeError) as e:
+                self.reply(502, json.dumps({"error": str(e)[:200]}).encode())
         else:
             self.reply(404, b"{}")
 
@@ -161,6 +176,8 @@ def main():
         sys.exit("Port %d is busy (%s). Is the desk already running? Otherwise: PORT=8791 ./start.sh" % (a.port, e.strerror))
     url = "http://127.0.0.1:%d" % a.port
     print("Crypto terminal: %s\nStop with Ctrl+C." % url, flush=True)
+    if stamp():
+        d.screen(quiet=True)          # a page saved by an older version would show until the first scan ends
     threading.Thread(target=loop, args=(max(5, a.every),), daemon=True).start()
     threading.Thread(target=follow, daemon=True).start()
     threading.Thread(target=timed.watch, args=(tell,), daemon=True).start()

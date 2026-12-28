@@ -149,7 +149,7 @@ def screen(notes=(), as_text=False, quiet=False):
             notes.append("Open trades have no current price: " + (err or out).strip()[-200:])
     saved = lambda name: cc.read_json(cc.wpath(name), None)
     args = (summarise(cc.read_ledger(), cfg, now), cfg, positions, saved("pulse.json"), saved("scout.json"), now, notes)
-    more = {"simulated": bool(os.environ.get("CRYPTO_FAKE_EXCHANGE")), "ind_doc": saved("indicators.json"), "timed_doc": timed.load(), "auto_doc": saved("auto.json")}
+    more = {"simulated": bool(os.environ.get("CRYPTO_FAKE_EXCHANGE")), "ind_doc": saved("indicators.json"), "timed_doc": timed.load(), "auto_doc": saved("auto.json"), "calls": saved("calls.json")}
     if as_text:
         terminal.show(*args, **more)
         return

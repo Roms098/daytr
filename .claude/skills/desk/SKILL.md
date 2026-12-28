@@ -39,6 +39,10 @@ old, then `term`, and put its output in a code block. Also give the user
 `crypto/desk.html`, the full page with charts. Its command line jumps between
 coins and screens; `day BTC` there only copies the text to send to Claude.
 
+The page opens on the Live screen (`live.py`): profit, a moving 1m/5m chart with
+entry, SL and TP, order book, market trades and a log. It moves only on the user's
+device; in an artifact the Live screen shows the account and log from the scan.
+
 The user can also trade in it themselves, on their own device (`./start.sh`, or
 `./start.sh trade` for a prompt; see TERMUX.md). `trade.py` runs the same exit,
 replay, size, liquidation and risk steps, shows a ticket, and places a practice

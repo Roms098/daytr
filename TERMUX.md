@@ -85,3 +85,16 @@ They are separate from the trades Claude records in a cloud session.
 The top of the page names the part that failed. Some countries and mobile
 networks block Binance, which feeds the indicators and orderflow; setups and
 practice trades use Hyperliquid when Binance is blocked.
+
+## Run it next to ptesting
+
+They are two separate servers with separate folders, ports and accounts. Open one
+Termux session for each (swipe from the left edge, New session):
+
+| | Start | Open |
+|---|---|---|
+| daytr | `cd ~/daytr && ./start.sh` | http://127.0.0.1:8790 |
+| ptesting | `cd` to its folder, then `./start.sh` | http://127.0.0.1:8787 |
+
+Ctrl+C in one stops only that one. Stopping ptesting leaves the phone's wake lock on,
+so daytr keeps running.

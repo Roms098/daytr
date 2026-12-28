@@ -16,6 +16,6 @@ case "${1:-}" in
 esac
 if command -v termux-wake-lock >/dev/null 2>&1; then
   termux-wake-lock || true
-  trap 'termux-wake-unlock || true' EXIT
+  trap 'pgrep -f "app.main:app" >/dev/null || termux-wake-unlock || true' EXIT          # ptesting may still need the phone awake
 fi
 python3 $DESK/serve.py --port "${PORT:-8790}" --every "${EVERY:-15}" --open

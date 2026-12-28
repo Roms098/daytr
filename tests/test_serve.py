@@ -55,7 +55,7 @@ class ServeTest(unittest.TestCase):
 
     def test_each_call_is_announced_once(self):
         def calls(old, **states):
-            coins = [{"coin": c, "state": st, "candle": t, "hours": h} for c, (st, t, h) in states.items()]
+            coins = [{"coin": c, "state": st, "candle": t, "hours": h, "price": 100.0} for c, (st, t, h) in states.items()]
             serve.cc.write_json(os.path.join(self.dir.name, "auto.json"), {"coins": coins})
             return serve.fresh_calls(old)
         hour = serve.auto.HOUR
