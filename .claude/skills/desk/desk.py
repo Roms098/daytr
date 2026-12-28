@@ -168,10 +168,11 @@ def start(top):
         cc.out("Created crypto/config.json: practice mode, $100 account, $1 max loss a trade, $3 a day, no leverage.")
     cfg = cc.load_config()
     cc.out("Mode: %s" % ("PRACTICE" if cfg.get("paper", True) else "REAL MONEY"))
+    from auto import COINS as coins          # here, because auto needs this folder on the path first
     failed = []
     steps = [("Open trades", ("crypto-broker", "broker.py", "sync")), ("Market", ("crypto-pulse", "pulse.py")),
              ("Setups", ("crypto-scout", "scout.py", "--top", str(top))),
-             ("Indicators", ("desk", "indicators.py", "BTC", "ETH", "SOL", "--tf", "15m")),
+             ("Indicators", ("desk", "indicators.py", *coins, "--tf", "15m")),
              ("Long or short", ("desk", "auto.py"))]
     with ThreadPoolExecutor(len(steps)) as pool:          # they do not depend on each other
         results = list(pool.map(lambda x: tool(*x[1]), steps))

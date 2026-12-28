@@ -72,16 +72,70 @@ class Indicators(unittest.TestCase):
         self.assertAlmostEqual(b["total"], sum(float(r[7]) for r in rows), delta=1)
         self.assertAlmostEqual(b["delta"], sum(2 * float(r[10]) - float(r[7]) for r in rows), delta=1)
 
+    def test_footprint_chart_shows_every_level_and_total(self):
+        foot = ind.footprint("BTCUSDT", "15m", NOW, fetch=fake)
+        art = ind.foot_table(foot, "15m", [["SL", foot["bars"][-1]["l"]]])
+        self.assertEqual(art.count('class="fc '), sum(len(b["levels"]) for b in foot["bars"]))
+        self.assertEqual(art.count('class="poc"'), len(foot["bars"]))
+        self.assertEqual(art.count("Σ "), 2 * len(foot["bars"]))
+        self.assertIn(">SL ", art)
+        for b in foot["bars"]:
+            self.assertTrue(b["l"] <= min(b["o"], b["c"]) and max(b["o"], b["c"]) <= b["h"])
+
     def test_footprint_stacked_buying(self):
         def buyers(symbol, interval, start, end):
-            return [[start + i * 1000, 0, 0, 0, 0, "1", 0, str(100 + i % 24), 1, "1", str(100 + i % 24), 0] for i in range(900)]
-        self.assertTrue(ind.footprint("X", "15m", NOW, fetch=buyers, bars=1)["bars"][0]["stack_buy"])
+            return [[start + i * 1000] + [str(100 + i % 24)] * 4 + ["1", 0, str(100 + i % 24), 1, "1", str(100 + i % 24), 0] for i in range(900)]
+        self.assertTrue(ind.footprint("X", "15m", NOW, fetch=buyers, bars=1)["bars"][0]["calls"].get("stack") == 1)
+
+    def test_flow_calls_buy_sell_and_disagree(self):
+        even = [(0, side, 100 + k, 100.0) for k in range(10) for side in (0, 1)]
+        self.assertEqual(ind.flow_calls(even, [100, 109, 100, 109]), {})
+        sold = even + [(0, 0, 105, 300.0)]
+        self.assertEqual(ind.flow_calls(sold, [100, 109, 100, 108]).get("absorb"), 1)       # sellers led, price rose
+        self.assertNotIn("absorb", ind.flow_calls(sold, [108, 109, 100, 100]))
+        self.assertEqual(ind.call_side({"stack": 1, "absorb": 1}), 1)
+        self.assertEqual(ind.call_side({"stack": 1, "absorb": -1}), 0)
+        ind.flow_calls([(0, 1, 100.0000001, 5.0), (0, 0, 99.9999, 5.0)], [100, 100, 100, 100])       # a flat candle is quick
+
+    def test_flow_calls_do_not_change_as_the_window_moves(self):
+        early = ind.footprint("BTCUSDT", "15m", NOW, fetch=fake)["bars"]
+        late = dict((b["t"], b["calls"]) for b in ind.footprint("BTCUSDT", "15m", NOW + 3 * 900000, fetch=fake)["bars"])
+        same = [b for b in early if b["t"] in late]
+        self.assertEqual(len(same), ind.FOOT_BARS - 3)
+        self.assertTrue(all(b["calls"] == late[b["t"]] for b in same))
+
+    def test_running_candle_gets_no_signal(self):
+        foot = ind.footprint("BTCUSDT", "15m", NOW, fetch=fake)
+        for b in foot["bars"]:
+            b["calls"] = {}
+        foot["bars"][-1]["calls"] = {"stack": 1}
+        self.assertIn("▲ BUY", ind.foot_table(foot, "15m"))
+        self.assertNotIn("▲ BUY", ind.foot_table(foot, "15m", running=True) + ind.calls_html(foot, "15m", running=True))
 
     def test_page(self):
         res, bars, values, foot = ind.analyse("btc/usdt", "15m", NOW, fetch=fake)
         text = ind.page(res, bars, values, foot, simulated=True)
         self.assertIn("SIMULATED", text)
         self.assertNotIn("None", text)
+
+
+class CacheTest(unittest.TestCase):
+    def test_saved_candles_give_the_same_answer_with_one_small_request(self):
+        import tempfile
+        from unittest import mock
+        step, calls = 900000, []
+
+        def fetch(symbol, tf, a, b):
+            calls.append((b - a) // step + 1)
+            return [[t, 1, 2, 0.5, t % 7 + 1, 1, t, 10, 1, 5, 5] for t in range(-(-a // step) * step, b + 1, step)]
+        with tempfile.TemporaryDirectory() as folder, mock.patch.dict(os.environ, {"CRYPTO_DIR": folder}), \
+                mock.patch.object(ind, "klines", fetch):
+            now = 5000 * step + 1000
+            ind.load("AUSDT", "15m", now, fetch=fetch)
+            calls.clear()
+            again = ind.load("AUSDT", "15m", now + 2 * step, fetch=fetch)
+            self.assertEqual(calls, [2])
+            self.assertEqual(again, ind.load("AUSDT", "15m", now + 2 * step, fetch=lambda *a: fetch(*a)))
 
 
 if __name__ == "__main__":

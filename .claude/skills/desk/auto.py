@@ -1,6 +1,6 @@
 """Long, short or wait: one fixed rule on 1-hour candles, with its stop (SL) and target (TP).
 
-    python3 auto.py              the ten coins now, saved to crypto/auto.json
+    python3 auto.py              every coin on the page now, saved to crypto/auto.json
     python3 auto.py BTC ETH      only these
     python3 auto.py --test       the rule's past record on about a year of candles
 
@@ -8,7 +8,9 @@ Long when all four agree: the adaptive trend is up, EMA 9 > 21 > 55, price is ab
 last 3 candles. Short is the mirror. It counts as "now" only for FRESH candles after they first agree, because
 that is what was tested. The stop is 2x the usual 1-hour move (ATR), the target twice that, out after 4 days.
 
-RECORD is what --test printed on 28 Dec 2026. The rule loses money: it is for practice, not an edge.
+RECORD is what --test printed on 28 Dec 2026. It lost a little on average, and the range
+includes zero: no edge was found, so it is for practice. The first ten coins alone gave -0.07R over 2,479 trades. The ten
+added later were picked because they trade a lot today, which flatters their past.
 """
 
 import argparse
@@ -19,9 +21,10 @@ from concurrent.futures import ThreadPoolExecutor
 import indicators as ind          # also puts cryptocore on the path
 import cryptocore as cc
 
-COINS = ["BTC", "ETH", "SOL", "XRP", "DOGE", "BNB", "ADA", "LINK", "AVAX", "LTC"]
+COINS = ["BTC", "ETH", "SOL", "XRP", "ZEC", "HYPE", "BNB", "DOGE", "NEAR", "PUMP",
+         "TAO", "STRK", "ENA", "UNI", "WLD", "SUI", "ADA", "LINK", "LTC", "AVAX"]          # also the coins on the page
 TF, HOUR, FRESH, HOLD = "1h", 3600000, 2, "4d"
-RECORD = {"n": 2479, "avg_r": -0.068, "win_rate": 0.343}
+RECORD = {"n": 4742, "avg_r": -0.017, "win_rate": 0.354, "low": -0.051, "high": 0.017}          # low and high: 90% range
 LABELS = ("trend line", "EMA 9/21/55", "EMA 200", "orderflow")
 
 
@@ -86,8 +89,8 @@ def word(r):
 
 
 def record_line():
-    return "This rule's past: %+.2fR a trade after costs, %.0f%% wins, over %s trades. It %s." % (
-        RECORD["avg_r"], RECORD["win_rate"] * 100, format(RECORD["n"], ","), "loses money" if RECORD["avg_r"] < 0 else "is not proven")
+    return "This rule's past: %+.2fR a trade after costs, %.0f%% wins, over %s trades. %s" % (
+        RECORD["avg_r"], RECORD["win_rate"] * 100, format(RECORD["n"], ","), "It loses money." if RECORD["high"] < 0 else "No edge found.")
 
 
 def look(coins, now):

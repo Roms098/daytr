@@ -39,6 +39,29 @@ class LiveTest(unittest.TestCase):
             with self.assertRaises(live.cc.CryptoError):
                 live.snapshot(coin, tf)
 
+    def test_signals_come_from_closed_candles_and_do_not_move(self):
+        import math
+        bars = [(i * 60000, p, p * 1.001, p * .999, p * 1.0002, 10.0, 1000.0, 500.0) for i, p in
+                ((i, 100 + 5 * math.sin(i / 15)) for i in range(500))]
+        got = live.signals(("X", "1m"), bars, live.MARKS)
+        self.assertTrue(got["marks"])
+        self.assertLess(max(m[0] for m in got["marks"]), bars[-1][0])
+        later = live.signals(("X", "1m"), bars + [(500 * 60000, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.0)], live.MARKS)
+        self.assertTrue(set(m[0] for m in got["marks"][1:]) <= set(m[0] for m in later["marks"]))
+        self.assertEqual({s for _, s, _ in got["marks"]}, {1, -1})
+
+    def test_only_new_candles_are_downloaded_again(self):
+        now, asked = live.cc.now_ms() // 60000 * 60000, []
+
+        def fetch(n):
+            asked.append(n)
+            return [(now - k * 60000, 1.0) for k in range(n)]
+        live.history.clear()
+        self.assertEqual(len(live.candles("k", 60000, fetch)), live.PAST)
+        self.assertEqual(len(live.candles("k", 60000, fetch)), live.PAST)
+        self.assertEqual(asked[0], live.PAST)
+        self.assertLessEqual(asked[1], 3)
+
 
 if __name__ == "__main__":
     unittest.main()

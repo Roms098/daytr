@@ -17,7 +17,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 esc = d.esc
 
 CSS = """
-:root{color-scheme:dark;--bg:#1d1a17;--card:#2b2722;--rule:#463f37;--ink:#f2ece4;--mute:#b8ad9f;--cmd:#ff9a6b;--up:#1fae93;--down:#ee6352;--e9:#d9772b;--e21:#4b93ee;--e55:#d45c9c;--trend:#f2ece4}
+:root{color-scheme:dark;--bg:#1d1a17;--card:#2b2722;--rule:#463f37;--ink:#f2ece4;--mute:#b8ad9f;--cmd:#ff9a6b;--up:#1fae93;--down:#ee6352;--e9:#d9772b;--e21:#4b93ee;--e55:#d45c9c;--trend:#f2ece4;--imb:#8cc8ff}
 *{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.4 Plex,"Arial Narrow",sans-serif;font-variant-numeric:tabular-nums}
 button,input{font:inherit;color:inherit}button{cursor:pointer}:focus-visible{outline:2px solid var(--cmd);outline-offset:1px}
 .bar{position:sticky;top:0;z-index:3;background:var(--bg);border-bottom:1px solid var(--rule)}
@@ -38,6 +38,7 @@ h2{font-size:17px;margin:0 0 6px;font-weight:600}h2 span{font-weight:400;font-si
 svg{width:100%;height:auto;display:block}.chart svg{min-width:760px}svg text{fill:var(--mute);font-size:13px}.plot{position:relative}
 .up{fill:var(--up);stroke:var(--up)}.down{fill:var(--down);stroke:var(--down)}.grid{stroke:var(--rule)}.l{fill:none;stroke-width:2}svg .tag{font-weight:600;stroke:none}svg .tag.up{fill:var(--up)}svg .tag.down{fill:var(--down)}.hit{fill:transparent}.hit:hover{fill:var(--mute);fill-opacity:.18}
 .read{min-height:42px;margin:0;color:var(--mute)}.key{display:flex;flex-wrap:wrap;gap:2px 16px;color:var(--mute);font-size:14px;margin-bottom:4px}.key i{display:inline-block;width:18px;border-top:3px solid;margin-right:6px;vertical-align:middle}
+svg.fp .fc{stroke:none}svg.fp .bk{fill:var(--card)}svg.fp .sigt{font-weight:700;font-size:15px}svg.fp .ft{fill:var(--ink);text-anchor:middle}svg.fp .im,.im{fill:var(--imb);color:var(--imb);font-weight:700}svg.fp tspan.im{text-decoration:underline}svg.fp .poc{fill:none;stroke:var(--ink);stroke-width:2}svg.fp .dup{fill:var(--up)}svg.fp .ddown{fill:var(--down)}
 .foot{font-size:13px}.foot td,.foot th{padding:2px 7px;text-align:center;border:1px solid var(--rule);white-space:nowrap}.foot td:last-child{white-space:nowrap;min-width:0}.foot tbody th{position:sticky;left:0;background:var(--card)}.foot td.poc{outline:2px solid var(--cmd);outline-offset:-2px}.foot b.b{color:var(--up)}.foot b.s{color:var(--down)}
 .base{stroke:var(--mute);stroke-dasharray:3 4}.line{fill:none;stroke:var(--cmd);stroke-width:2}.dot{fill:var(--cmd)}.cross{stroke:var(--mute)}#tip{position:absolute;top:0;background:var(--ink);color:var(--bg);padding:3px 8px;font-size:14px;pointer-events:none}
 nav{display:none}
@@ -52,7 +53,7 @@ JS = """
 const HERE=location.protocol=='http:'&&location.hostname=='127.0.0.1'||location.hostname=='localhost';const R=document.documentElement,$=q=>[...document.querySelectorAll(q)],said=document.getElementById('said'),box=document.getElementById('c');R.classList.add('js');
 const say=t=>{said.textContent=t;said.hidden=!t},right=()=>$('.new').forEach(x=>x.scrollLeft=x.scrollWidth);let coin=($('[data-pick]')[0]||{dataset:{}}).dataset.pick;
 function tab(t){R.dataset.show=t;$('nav button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.go==t));right();if(innerWidth>820){const e=document.querySelector('[data-tab='+t+']');e&&e.scrollIntoView({block:'center'})}else scrollTo(0,0)}
-function pick(c){coin=c;$('[data-coin]').forEach(e=>e.hidden=e.dataset.coin!=c);$('[data-pick]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.pick==c));right();if(typeof liveTick=='function'&&PH)setTimeout(liveTick,0)}
+function pick(c){coin=c;$('[data-coin]').forEach(e=>e.hidden=e.dataset.coin!=c);$('[data-pick]').forEach(b=>{b.setAttribute('aria-pressed',b.dataset.pick==c);if(b.dataset.pick==c)b.parentNode.scrollLeft=b.offsetLeft-b.parentNode.offsetLeft-40});right();if(typeof liveTick=='function'&&PH)setTimeout(liveTick,0)}
 $('[data-pick]').forEach(b=>b.onclick=()=>pick(b.dataset.pick));$('nav button').forEach(b=>b.onclick=()=>tab(b.dataset.go));
 $('.hit').forEach(h=>['pointerenter','click'].forEach(n=>h.addEventListener(n,()=>{h.closest('[data-coin]').querySelector('.read').textContent=h.dataset.t})));
 document.getElementById('f').onsubmit=e=>{e.preventDefault();const t=box.value.trim(),u=t.toUpperCase(),w=u.split(/\\s+/);box.value='';if(!t)return;if(HERE&&/^(buy|sell|long|short|close|stop|yes|no|cancel|positions|account|help|up|down|timed|payout|auto)\\b/i.test(t))return order(t);if(ask)return say(said.textContent.split('\\n\\n')[0]+'\\n\\nAnswer yes or no first.');say('');
@@ -70,8 +71,8 @@ const PH=box.placeholder;$('[data-act]').forEach(b=>{b.closest('.act').hidden=!H
 async function fresh(){const n=new DOMParser().parseFromString(await(await fetch('/')).text(),'text/html');if(n.documentElement.dataset.scan!=R.dataset.scan)return false;const a=$('section[data-tab=trades],section.fresh'),b=[...n.querySelectorAll('section[data-tab=trades],section.fresh')];a.forEach((e,i)=>e.innerHTML=b[i].innerHTML);eq();return true}
 document.addEventListener('keydown',e=>{if(e.key=='/'&&document.activeElement!=box){e.preventDefault();box.focus()}});
 const SIM=R.dataset.sim=='1',live=document.getElementById('live');
-async function tick(){if(document.hidden)return;let ok=0;await Promise.all($('[data-pick]').map(async b=>{const stop=new AbortController(),late=setTimeout(()=>stop.abort(),6000);try{const r=await fetch('https://data-api.binance.vision/api/v3/ticker/price?symbol='+b.dataset.pick+'USDT',{signal:stop.signal}),p=+(await r.json()).price;
-if(p>0){b.querySelector('span').textContent=p.toLocaleString('en-US',{minimumFractionDigits:p<100?3:1,maximumFractionDigits:p<1?6:p<100?3:1});ok++}}catch(e){}clearTimeout(late)}));
+async function tick(){if(document.hidden)return;let ok=0;const stop=new AbortController(),late=setTimeout(()=>stop.abort(),6000);try{const r=await fetch('https://data-api.binance.vision/api/v3/ticker/price?symbols='+encodeURIComponent(JSON.stringify($('[data-pick]').map(b=>b.dataset.pick+'USDT'))),{signal:stop.signal}),all=await r.json();
+$('[data-pick]').forEach(b=>{const p=+(all.find(x=>x.symbol==b.dataset.pick+'USDT')||{}).price;if(p>0){b.querySelector('span').textContent=p.toLocaleString('en-US',{minimumFractionDigits:p<100?3:1,maximumFractionDigits:p<.01?7:p<1?5:p<100?3:1});ok++}})}catch(e){}clearTimeout(late);
 live.textContent=ok?'Coin prices are live. Everything else is from the scan.':'Prices are from the scan. Live prices cannot load here.';return ok}
 if(!SIM&&$('[data-pick]').length)tick().then(ok=>ok&&setInterval(tick,5000));let was={};try{was=JSON.parse(sessionStorage.desk||'{}')}catch(e){}
 if($('[data-pick]').some(b=>b.dataset.pick==was.coin))coin=was.coin;if(coin)pick(coin);if(innerWidth>820)R.dataset.show='live';else tab(was.tab||'live');right();scrollTo(0,was.y||0);
@@ -160,8 +161,8 @@ def render(s, cfg, positions, pulse, scout, now, notes, simulated=False, ind_doc
                     esc(c["coin"]), esc(c["tf"]), esc(age(ind_doc, now)), c.get("chart_html", none))) or none
     signals = per(lambda c: '<h2>%s signals<span>past results are after costs</span></h2>%s<p class="mute">Check a signal before trading it: send Claude /desk day %s</p>' % (
         esc(c["coin"]), "".join(signal_html(r) for r in c["indicators"]), esc(c["coin"]))) or none
-    flow = per(lambda c: '<h2>%s orderflow<span>dollars sold × bought at each price</span></h2><p class="mute">Outlined: busiest price. ▲ buying is at least 3 times the selling one price below. ▼ selling is at least 3 times the buying one price above.</p>%s' % (
-        esc(c["coin"]), c.get("foot_html", none))) or none
+    flow = per(lambda c: '<h2>%s orderflow<span>dollars sold × bought at each price</span></h2><p class="tf" hidden><button type="button" data-ftf="5m" aria-pressed="false">5m</button><button type="button" data-ftf="15m" aria-pressed="true">15m</button></p><p class="mute">From the scan%s.</p><div class="fbox">%s</div><p class="mute">Green: more bought. Red: more sold. Stronger colour: more traded. Boxed: busiest price. <b class="im">Blue</b>: at least 3 times the other side one price away. ▲ BUY and ▼ SELL appear only on finished candles and never change. Strong: 3 blue prices in a row, judged on that candle alone. Absorbed: one side led but price went the other way. Breakout: one side led on busy volume and price left its last 5 candles. Past result: average per trade after costs in one week on BTC, ETH, SOL and XRP, 1R is the amount risked. That is a short test, and no signal here clearly beat random entries. Δ bought minus sold, Σ total.</p>' % (
+        esc(c["coin"]), "" if c["symbol"] in ind.FINE else ", rough because it uses 1-minute candles", c.get("foot_html", none))) or none
     bets = timed_doc or {"payout": timed.PAYOUT, "bets": []}
     trades = d.table(["Mode", "Coin", "Side", "Entry", "Now", "Result", "SL", "TP", "Out by"], position_rows(positions),
                      "No open trades. In Termux, type buy btc. Or send Claude /desk day BTC.")
@@ -184,7 +185,7 @@ def render(s, cfg, positions, pulse, scout, now, notes, simulated=False, ind_doc
 <section data-tab="market"><h2>Movers and news<span>%s</span></h2><p class="mute">%s</p>%s</section></div></main>
 <nav aria-label="Screens">%s</nav><script>%s%s</script></body></html>""" % (
         simulated, sum((x or {}).get("as_of", 0) for x in (ind_doc, pulse, scout)), fonts(), CSS + lv.CSS, " live" if live else "", "REAL MONEY" if live else "PRACTICE",
-        "".join('<p class="warn">%s</p>' % esc(w) for w in warnings(s, notes, simulated)), picks, lv.html(s, positions, lv.events(cc.read_ledger(), bets["bets"], calls or []), trades), chart, signals,
+        "".join('<p class="warn">%s</p>' % esc(w) for w in warnings(s, notes, simulated)), picks, lv.html(s, positions, lv.events(cc.read_ledger(), bets["bets"], calls or []), trades, ind_doc, now), chart, signals,
         esc(age(auto_doc, now)), esc(auto.record_line()), d.table(["Coin", "Now", "SL", "TP", "Why"], auto.rows(auto_doc) if auto_doc else [], "Not checked yet. In Termux, type auto."), flow, d.when(now), acct,
         trades,
         bets["payout"] * 100, "".join("<div><dt>%s</dt><dd>%s</dd></div>" % (esc(k), esc(v)) for k, v in timed.figures(bets)), esc(timed.stats(bets)["verdict"]),
@@ -223,7 +224,7 @@ def text(s, cfg, positions, pulse, scout, now, notes, simulated=False, ind_doc=N
     per = 3 if width >= 70 else 2
     out.extend(cut("   ".join(acct[i:i + per])) for i in range(0, len(acct), per))
     head("SIGNALS", age(ind_doc, now))
-    for c in (ind_doc or {}).get("coins", []):
+    for c in (ind_doc or {}).get("coins", [])[:3]:
         out.append(paint("1", "%s %s" % (c["coin"], d.price(c["price"]))) + "  %s candles" % c["tf"])
         for r in c["indicators"]:
             side = r["last"]["side"] if r["last"] else ""
@@ -234,6 +235,10 @@ def text(s, cfg, positions, pulse, scout, now, notes, simulated=False, ind_doc=N
                                           past % (signed_r(r["record"]["avg_r"]), r["record"]["n"])))
     if not (ind_doc or {}).get("coins"):
         out.append("No readings yet.")
+    more = [r for r in ind.newest(ind_doc or {}) if r[0] not in [c["coin"] for c in (ind_doc or {}).get("coins", [])[:3]]]
+    if more:
+        head("NEWEST SIGNAL, OTHER COINS")
+        rows(["Coin", "Signal", "Ago", "From"], [[c, side.upper(), str(last["bars_ago"]), ", ".join(n.split()[0] for n in names)] for c, side, names, last, _ in more], "")
     if auto_doc:
         head("LONG, SHORT OR WAIT", age(auto_doc, now))
         ready = [r for r in auto_doc["coins"] if r["state"] in ("long", "short")]

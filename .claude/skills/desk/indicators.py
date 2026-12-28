@@ -21,6 +21,7 @@ import json
 import math
 import os
 import sys
+from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "crypto-setup"))
@@ -31,8 +32,17 @@ TFS = {"5m": 300000, "15m": 900000, "1h": 3600000}
 BUY = 7                       # bar index of dollars bought at the market; 0-6 are cryptocore's T..QV
 NEED = 5                      # sniper points out of 10
 FOOT_BARS, FOOT_ROWS = 8, 24
+FINE = ("BTCUSDT", "ETHUSDT", "SOLUSDT")
 COSTS = {"taker": 0.0005, "maker": 0.0002, "slippage": 0.0003}
 STOP_ATR, TARGET_R, MAX_BARS = 2.0, 2.0, 96
+# flowtest.py on BTC, ETH, SOL and XRP, 21 to 28 Dec 2026: average R after costs, trades. Random entries gave
+# +0.01R of 78 on 15m and -0.16R of 280 on 5m.
+CALL_RECORD = {("15m", "stack"): (-0.53, 69),
+               ("15m", "absorb"): (-0.14, 110),
+               ("15m", "breakout"): (0.06, 60),
+               ("5m", "stack"): (-0.28, 252),
+               ("5m", "absorb"): (-0.30, 329),
+               ("5m", "breakout"): (-0.23, 207)}
 NAMES = {"ema": "EMA 9/21 cross", "sniper": "Sniper 10-point", "trend": "Adaptive trend", "orderflow": "Orderflow"}
 esc = lambda x: html.escape(str(x), quote=True)
 
@@ -50,16 +60,30 @@ def klines(symbol, interval, start, end):
     raise cc.CryptoError("Binance spot candles for %s did not load: %s" % (symbol, err))
 
 
+def bar(r):
+    """One Binance candle as a tuple: time, open, high, low, close, volume, dollars, dollars bought."""
+    return (int(r[0]), float(r[1]), float(r[2]), float(r[3]), float(r[4]), float(r[5]), float(r[7]), float(r[10]))
+
+
 def load(symbol, tf, now, pages=3, fetch=klines):
     """Closed candles only, oldest first."""
     step = TFS[tf]
     end = now // step * step
-    rows = {}
-    for k in range(pages, 0, -1):
-        for r in fetch(symbol, tf, end - k * 1000 * step, end - (k - 1) * 1000 * step - 1) or []:
+    start, spans = end - pages * 1000 * step, [(end - k * 1000 * step, end - (k - 1) * 1000 * step - 1) for k in range(pages, 0, -1)]
+    path = cc.wpath("cache", "bars-%s-%s-%d.json" % (symbol, tf, pages)) if fetch is klines and pages <= 3 else None
+    rows, saved = {}, (cc.read_json(path, None) or {}) if path else {}
+    if saved.get("rows") and saved["from"] <= start and saved["rows"][-1][0] >= end - 900 * step:
+        rows = dict((r[0], tuple(r)) for r in saved["rows"] if r[0] >= start)          # closed candles never change
+        spans = [(saved["rows"][-1][0] + step, end - 1)] if saved["rows"][-1][0] + step < end else []
+    for a, b in spans:
+        for r in fetch(symbol, tf, a, b) or []:
             if r[0] + step <= now:
-                rows[r[0]] = (int(r[0]), float(r[1]), float(r[2]), float(r[3]), float(r[4]), float(r[5]), float(r[7]), float(r[10]))
-    return [rows[t] for t in sorted(rows)]
+                rows[r[0]] = bar(r)
+    out = [rows[t] for t in sorted(rows)]
+    if path and spans and out:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        cc.write_json(path, {"from": start, "rows": out})
+    return out
 
 
 # ---------------------------------------------------------------- indicators
@@ -211,15 +235,55 @@ def nice_tick(span, rows):
     return next(m * p for m in (1, 2, 2.5, 5, 10) if m * p >= raw * (1 - 1e-9))
 
 
-def footprint(symbol, tf, now, fetch=klines, bars=FOOT_BARS):
-    """Dollars sold and bought per price level, from one-second candles (one-minute above 15m)."""
+def imbalances(lv, least):
+    """({level: 1 where buying is 3x the selling one level below, -1 for the mirror}, longest run of each)"""
+    marks, stack, run, last, ks = {}, {1: 0, -1: 0}, 0, 0, range(min(lv), max(lv) + 1)
+    for k in ks:
+        sold, bought = lv.get(k, (0, 0))
+        m = (1 if k > ks[0] and bought >= least and bought >= 3 * lv.get(k - 1, (0, 0))[0] else
+             -1 if k < ks[-1] and sold >= least and sold >= 3 * lv.get(k + 1, (0, 0))[1] else 0)
+        run, last = run + 1 if m and m == last else 1 if m else 0, m
+        if m:
+            marks[k] = m
+            stack[m] = max(stack[m], run)
+    return marks, stack
+
+
+def flow_calls(trades, ohlc):
+    """{"stack": side, "absorb": side} for one candle: 3 imbalances in a row, and one side leading by 5% of the
+    dollars while price went the other way. It uses only that candle, cut in about ten price steps, so a call on a
+    closed candle never changes."""
+    o, h, l, c = ohlc
+    tick, lv, calls = nice_tick(max(h - l, c * 1e-5), 10), {}, {}          # a flat candle still gets a sane step
+    for _, side, p, usd in trades:
+        p = min(h, max(l, p))          # an average of a very small trade can round to outside the candle
+        lv.setdefault(int(math.floor(p / tick + 1e-9)), [0.0, 0.0])[side] += usd
+    total = sum(sum(v) for v in lv.values())
+    if not total:
+        return calls
+    stack = imbalances(lv, total / 40)[1]
+    if (stack[1] >= 3) != (stack[-1] >= 3):
+        calls["stack"] = 1 if stack[1] >= 3 else -1
+    share = sum(v[1] - v[0] for v in lv.values()) / total
+    if abs(share) > 0.05 and share * (c - o) < 0:
+        calls["absorb"] = 1 if c > o else -1
+    return calls
+
+
+def footprint(symbol, tf, now, fetch=klines, bars=FOOT_BARS, running=False):
+    """Dollars sold and bought per price level, from one-second candles for the biggest coins and one-minute
+    candles for the rest and above 15m, which keeps the download small on a phone."""
     step = TFS[tf]
-    fine, fine_ms = ("1s", 1000) if step <= 900000 else ("1m", 60000)
+    fine, fine_ms = ("1s", 1000) if step <= 900000 and (running or symbol in FINE) else ("1m", 60000)
     end = now // step * step
-    trades, at = [], end - bars * step
+    trades, at, ohlc = [], end - bars * step + (step if running else 0), {}
+    end = now if running else end
     while at < end:
         stop = min(end, at + 1000 * fine_ms)
         for r in fetch(symbol, fine, at, stop - 1) or []:
+            if float(r[5]) > 0:
+                o = ohlc.setdefault(int(r[0]) // step * step, [float(r[1]), float(r[2]), float(r[3]), 0])
+                o[1], o[2], o[3] = max(o[1], float(r[2])), min(o[2], float(r[3])), float(r[4])
             vol, usd, bvol, busd = float(r[5]), float(r[7]), float(r[9]), float(r[10])
             for side, v, u in ((1, bvol, busd), (0, vol - bvol, usd - busd)):
                 if v > 1e-9 and u > 0:
@@ -235,25 +299,11 @@ def footprint(symbol, tf, now, fetch=klines, bars=FOOT_BARS):
     least = sum(t[3] for t in trades) / len(cells) / 40      # a quiet level cannot shout
     out = []
     for t in sorted(cells):
-        lv, marks = cells[t], {}
-        ks = range(min(lv), max(lv) + 1)
-        for k in ks:
-            sold, bought = lv.get(k, (0, 0))
-            if k > ks[0] and bought >= least and bought >= 3 * lv.get(k - 1, (0, 0))[0]:
-                marks[k] = 1
-            elif k < ks[-1] and sold >= least and sold >= 3 * lv.get(k + 1, (0, 0))[1]:
-                marks[k] = -1
-        stack = {1: 0, -1: 0}
-        run = last = 0
-        for k in ks:
-            m = marks.get(k, 0)
-            run = run + 1 if m and m == last else 1 if m else 0
-            last = m
-            if m:
-                stack[m] = max(stack[m], run)
-        out.append({"t": t, "levels": dict((k, tuple(v)) for k, v in lv.items()), "marks": marks,
+        lv, marks = cells[t], imbalances(cells[t], least)[0]
+        out.append({"t": t, "o": ohlc[t][0], "h": ohlc[t][1], "l": ohlc[t][2], "c": ohlc[t][3], "levels": dict((k, tuple(v)) for k, v in lv.items()), "marks": marks,
                     "poc": max(lv, key=lambda k: sum(lv[k])), "delta": sum(v[1] - v[0] for v in lv.values()),
-                    "total": sum(sum(v) for v in lv.values()), "stack_buy": stack[1] >= 3, "stack_sell": stack[-1] >= 3})
+                    "total": sum(sum(v) for v in lv.values())})
+        out[-1]["calls"] = flow_calls([x for x in trades if x[0] == t], ohlc[t])
     return {"tick": tick, "bars": out}
 
 
@@ -267,10 +317,8 @@ def flow_read(bars, ind, foot):
         text += "; price fell while buyers led, buying is being absorbed"
     if foot:
         f = foot["bars"][-1]
-        if f["stack_buy"]:
-            text += "; stacked buying at 3+ price levels"
-        if f["stack_sell"]:
-            text += "; stacked selling at 3+ price levels"
+        if "stack" in f["calls"]:
+            text += "; stacked %s at 3+ price levels" % ("buying" if f["calls"]["stack"] > 0 else "selling")
     return text
 
 
@@ -292,6 +340,8 @@ def analyse(coin, tf, now, fetch=klines):
     ind = compute(bars)
     try:
         foot, foot_error = footprint(symbol, tf, now, fetch=fetch), None
+        if foot:
+            add_breakouts(foot, bars, ind)
     except cc.CryptoError as e:
         foot, foot_error = None, str(e)
     bull, pts, q = ind["bull"][-1], ind["points"][-1], ind["quality"][-1]
@@ -309,6 +359,19 @@ def record_words(r):
     if not r["n"]:
         return "no trades in this window"
     return "%+.2fR a trade over %d (%s)" % (r["avg_r"], r["n"], r["verdict"])
+
+
+def newest(doc):
+    """Each coin's newest signals, freshest first: [coin, "buy" or "sell", names, last signal, their records]."""
+    out = []
+    for c in doc.get("coins", []):
+        fired = [r for r in c["indicators"] if r["last"]]
+        ago = min((r["last"]["bars_ago"] for r in fired), default=None)
+        for side in ("buy", "sell"):
+            hit = [r for r in fired if r["last"]["bars_ago"] == ago and r["last"]["side"] == side]
+            if hit:
+                out.append([c["coin"], side, [r["name"] for r in hit], hit[0]["last"], [r["record"] for r in hit]])
+    return sorted(out, key=lambda r: r[3]["bars_ago"])
 
 
 def last_words(s):
@@ -330,6 +393,7 @@ svg .tag{font-weight:700;stroke:none}svg .tag.up{fill:var(--up)}svg .tag.down{fi
 #read{min-height:23px;font-variant-numeric:tabular-nums}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
 th,td{text-align:left;padding:7px 14px 7px 0;border-top:1px solid var(--rule);min-width:120px}thead th{border-top:0;color:var(--mute);font-weight:500;font-size:13px}
 .foot{font-size:12px}.foot tbody th{position:sticky;left:0;background:var(--card)}.foot td,.foot th{min-width:0;padding:2px 6px;text-align:center;white-space:nowrap;border:1px solid var(--rule)}.foot td.poc{outline:2px solid var(--ink);outline-offset:-2px}
+svg.fp .fc{stroke:none}svg.fp .bk{fill:var(--card)}svg.fp .ft{fill:var(--ink);text-anchor:middle}svg.fp .im{fill:var(--imb,#2563eb);font-weight:700}svg.fp .poc{fill:none;stroke:var(--ink);stroke-width:2}svg.fp .dup{fill:var(--up)}svg.fp .ddown{fill:var(--down)}
 .foot b.b{color:var(--up)}.foot b.s{color:var(--down)}
 """
 JS = """document.querySelectorAll('.new').forEach(x=>x.scrollLeft=x.scrollWidth);document.querySelectorAll('.hit').forEach(h=>h.addEventListener('pointerenter',()=>{document.getElementById('read').textContent=h.dataset.t}))"""
@@ -393,24 +457,84 @@ def chart_svg(bars, ind, show=90):
     return '<svg viewBox="0 0 %d %d" role="img" aria-label="Candles with indicators and buyer minus seller volume">%s</svg>' % (W, H + 28 + low, "".join(s))
 
 
-def foot_table(foot, tf):
-    keys = [k for b in foot["bars"] for k in b["levels"]]
-    head = "".join("<th>%s</th>" % esc(cc.fmt_utc(b["t"], date=False)) for b in foot["bars"])
+CALLS = {("stack", 1): "Strong buyers", ("stack", -1): "Strong sellers", ("absorb", 1): "Sellers absorbed",
+         ("absorb", -1): "Buyers absorbed", ("breakout", 1): "Breakout up", ("breakout", -1): "Breakout down"}
+CALL_NAMES = {"stack": "Strong side, 3 in a row", "absorb": "Absorption", "breakout": "Orderflow breakout"}
+
+
+def call_side(calls):
+    """+1 buy, -1 sell, 0 when the calls disagree."""
+    return list(calls.values())[0] if len(set(calls.values())) == 1 else 0
+
+
+def call_words(calls):
+    return [CALLS[k, v] for k, v in calls.items()]
+
+
+def add_breakouts(foot, bars, ind):
+    """Put the tested orderflow indicator's signals on the footprint's own columns."""
+    fired = dict((b[cc.T], s) for b, s in zip(bars, ind["signals"]["orderflow"]) if s)
+    for b in foot["bars"]:
+        if b["t"] in fired:
+            b["calls"]["breakout"] = fired[b["t"]]
+
+
+def calls_html(foot, tf, running=False):
+    """The newest call of each kind, with what the same call did before."""
     rows = []
-    for k in range(max(keys), min(keys) - 1, -1):
-        cells = ""
-        for b in foot["bars"]:
-            if k not in b["levels"]:
-                cells += "<td></td>"
-                continue
-            sold, bought = b["levels"][k]
-            m = b["marks"].get(k)
-            sold_t = "<b class=s>%s ▼</b>" % short(sold) if m == -1 else short(sold)
-            bought_t = "<b class=b>%s ▲</b>" % short(bought) if m == 1 else short(bought)
-            cells += "<td%s>%s × %s</td>" % (' class="poc"' if k == b["poc"] else "", sold_t, bought_t)
-        rows.append("<tr><th>%s</th>%s</tr>" % (esc(cc.fmt_price(k * foot["tick"])), cells))
-    delta = "".join("<td>%+.0f%%</td>" % (100 * b["delta"] / b["total"]) for b in foot["bars"])
-    return '<div class="scroll new"><table class="foot"><thead><tr><th>Price</th>%s</tr></thead><tbody>%s<tr><th>Net</th>%s</tr></tbody></table></div>' % (head, "".join(rows), delta)
+    for k, name in CALL_NAMES.items():
+        hit = next((b for b in reversed(foot["bars"][:-1] if running else foot["bars"]) if k in b["calls"]), None)
+        r = CALL_RECORD.get((tf, k))
+        rows.append('<tr class="%s"><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>' % (
+            "" if not hit else "buy" if hit["calls"][k] > 0 else "sell", name, "none" if not hit else "▲ BUY" if hit["calls"][k] > 0 else "▼ SELL",
+            esc(cc.fmt_utc(hit["t"], date=False).replace(" UTC", "")) if hit else "", "%+.2fR of %d" % r if r else "not tested"))
+    return '<table class="sg"><thead><tr><th>From</th><th>Signal</th><th>Candle, UTC</th><th>Past result</th></tr></thead><tbody>%s</tbody></table>' % "".join(rows)
+
+
+def foot_table(foot, tf, lines=(), running=False):
+    """The footprint as a chart: every column sits at its price, with its candle on the left."""
+    P, tick, bars, W, H, C = cc.fmt_price, foot["tick"], foot["bars"], 118, 21, 14
+    keys = [k for b in bars for k in b["levels"]]
+    hi, lo = max(keys), min(keys)
+    top, right = 104, 78
+    width, height = len(bars) * W + right, top + (hi - lo + 1) * H + 78
+    y = lambda price: top + (hi + 1 - price / tick) * H          # a level k covers k*tick up to (k+1)*tick
+    ky = lambda k: top + (hi - k) * H
+    most = max(sum(v) for b in bars for v in b["levels"].values()) or 1
+    o = []
+    for k in range(hi, lo - 1, -1):
+        if (k - lo) % 2 == 0:
+            o.append('<line class="grid" x1="0" x2="%d" y1="%d" y2="%d"/><text x="%d" y="%d">%s</text>' % (
+                width - right, ky(k) + H // 2, ky(k) + H // 2, width - right + 8, ky(k) + 15, esc(P(k * tick))))
+    for n, b in enumerate(bars):
+        x, side = n * W, "up" if b["c"] >= b["o"] else "down"
+        body = sorted((y(b["o"]), y(b["c"])))
+        o.append('<line class="%s" x1="%d" x2="%d" y1="%.1f" y2="%.1f"/><rect class="%s" stroke="none" x="%d" y="%.1f" width="7" height="%.1f"/>' % (
+            side, x + 7, x + 7, y(b["h"]), y(b["l"]), side, x + 4, body[0], max(2, body[1] - body[0])))
+        o.append('<rect class="bk" x="%d" y="%d" width="%d" height="%d"/>' % (x + C, ky(max(b["levels"])) - 34, W - C - 4, (max(b["levels"]) - min(b["levels"]) + 1) * H + 68))
+        for k, (sold, bought) in b["levels"].items():
+            m, tone = b["marks"].get(k), "up" if bought > sold else "down"
+            t = lambda v, on: '<tspan class="im">%s</tspan>' % short(v) if on else short(v)
+            o.append('<rect class="fc %s" x="%d" y="%d" width="%d" height="%d" style="fill-opacity:%.2f"/><text class="ft" x="%d" y="%d">%s×%s</text>' % (
+                tone, x + C, ky(k), W - C - 4, H - 1, 0.12 + 0.5 * (sum((sold, bought)) / most) ** 0.6, x + C + (W - C - 4) // 2, ky(k) + 15, t(sold, m == -1), t(bought, m == 1)))
+        o.append('<rect class="poc" x="%d" y="%d" width="%d" height="%d"/>' % (x + C, ky(b["poc"]), W - C - 4, H - 1))
+        mid, first, last = x + C + (W - C - 4) // 2, ky(max(b["levels"])), ky(min(b["levels"])) + H
+        d = '<tspan class="d%s">Δ %s%s</tspan>' % ("up" if b["delta"] >= 0 else "down", "+" if b["delta"] >= 0 else "-", short(abs(b["delta"])))
+        for at, text in ((first - 21, d), (first - 6, "Σ " + short(b["total"])), (last + 15, "Σ " + short(b["total"])), (last + 30, d)):
+            o.append('<text class="ft" x="%d" y="%d">%s</text>' % (mid, at, text))
+        if b["calls"] and not (running and b is bars[-1]):          # a half-filled candle proves nothing yet
+            side, words = call_side(b["calls"]), call_words(b["calls"])
+            for n_, text in enumerate(reversed(words)):
+                o.append('<text class="ft im" x="%d" y="%d">%s</text>' % (mid, first - 37 - 15 * n_, text))
+            if side:
+                o.append('<text class="ft sigt d%s" x="%d" y="%d">%s</text>' % ("up" if side > 0 else "down", mid, first - 39 - 15 * len(words), "▲ BUY" if side > 0 else "▼ SELL"))
+        o.append('<text x="%d" y="%d" text-anchor="middle">%s</text>' % (mid, height - 8, "now" if running and b is bars[-1] else esc(cc.fmt_utc(b["t"], date=False).replace(" UTC", ""))))
+    for name, price in lines:
+        if lo * tick <= price <= (hi + 1) * tick:
+            o.append('<line class="ref" x1="0" x2="%d" y1="%.1f" y2="%.1f"/><text class="rl" x="%d" y="%.1f">%s %s</text>' % (
+                width - right, y(price), y(price), width - right + 8, y(price) - 3, esc(name), esc(P(price))))
+    return '<div class="scroll new"><svg class="fp" role="img" aria-label="Footprint chart: dollars sold and bought at each price" viewBox="0 0 %d %d" style="width:%dpx;min-width:%dpx;height:%dpx">%s</svg></div>' % (
+        width, height, width, width, height, "".join(o))
 
 
 def page(res, bars, ind, foot, simulated=False):
@@ -437,19 +561,26 @@ def main():
     a = p.parse_args()
     now, done, bad = cc.now_ms(), [], 0
     os.makedirs(cc.workdir(), exist_ok=True)
-    for coin in a.coins:
+
+    def one(coin):
         try:
-            res, bars, ind, foot = analyse(coin, a.tf, now)
+            return analyse(coin, a.tf, now)
         except cc.CryptoError as e:
-            cc.out("%s: %s" % (coin, e))
+            return e
+    with ThreadPoolExecutor(5) as pool:
+        got = list(pool.map(one, a.coins))
+    for coin, g in zip(a.coins, got):
+        if isinstance(g, cc.CryptoError):
+            cc.out("%s: %s" % (coin, g))
             bad += 1
             continue
+        res, bars, ind, foot = g
         path = cc.wpath("chart-%s-%s.html" % (res["coin"], a.tf))
         with open(path, "w", encoding="utf-8") as fh:
             fh.write(page(res, bars, ind, foot))
         res["chart"] = os.path.basename(path)
         res["chart_html"] = chart_svg(bars, ind)
-        res["foot_html"] = foot_table(foot, a.tf) if foot else "<p>No footprint: %s</p>" % esc(res["footprint_error"] or "no trades")
+        res["foot_html"] = calls_html(foot, a.tf) + foot_table(foot, a.tf) if foot else "<p>No footprint: %s</p>" % esc(res["footprint_error"] or "no trades")
         done.append(res)
         cc.out("%s %s at %s | %s" % (res["coin"], a.tf, cc.fmt_price(res["price"]), os.path.abspath(path)))
         for r in res["indicators"]:

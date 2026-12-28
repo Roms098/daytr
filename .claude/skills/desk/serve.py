@@ -131,12 +131,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.reply(200, WAIT, "text/html")
         elif self.path == "/state":
             self.reply(200, json.dumps(dict(state, stamp=str(stamp()), news_new=time.time() - state["news_at"] < 60)).encode())
-        elif self.path.startswith("/live?"):
+        elif self.path.startswith(("/live?", "/foot?")):
             q = dict(urllib.parse.parse_qsl(self.path[6:]))
             try:
                 if not re.fullmatch(r"[A-Za-z0-9]{1,20}", q.get("coin", "")):
                     raise cc.CryptoError("That is not a coin code")
-                self.reply(200, json.dumps(live.snapshot(q["coin"], q.get("tf", "1m"))).encode())
+                self.reply(200, json.dumps((live.foot if self.path.startswith("/foot") else live.snapshot)(q["coin"], q.get("tf", ""))).encode())
             except (cc.CryptoError, KeyError, ValueError, TypeError) as e:
                 self.reply(502, json.dumps({"error": str(e)[:200]}).encode())
         else:
