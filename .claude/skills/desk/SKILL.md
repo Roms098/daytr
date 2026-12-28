@@ -51,6 +51,12 @@ terminal" so it opens as a link. Look for that title in the user's artifacts and
 update it instead of making a second one. Live prices cannot load inside an
 artifact, so say when the scan was made. Never share it for the user.
 
+The same prompt has timed up/down practice with fake money, like Pocket Option:
+`up btc`, `down eth 1m 1`, `timed`, `payout 92`. It settles on real market prices
+(`timed.py`, `crypto/timed.json`). Report its win rate next to break-even, and
+nothing about skill before 100 trades. It says nothing about "OTC" prices, which
+the platform sets, and it is not a reason to deposit there.
+
 ## Indicators and orderflow
 
 `indicators.py COIN... --tf 5m|15m|1h` reads the EMA 9/21 cross, the 10-point

@@ -17,11 +17,12 @@ import time
 
 import desk as d
 import cryptocore as cc
+import timed
 import trade
 
 wake = threading.Event()
 prompt = trade.Terminal()
-state = {"busy": False, "error": ""}
+state = {"busy": False, "error": "", "news": "", "news_id": 0}
 
 
 def scan():
@@ -57,6 +58,12 @@ def follow():
                 d.screen(quiet=True)
         except Exception as e:          # a dropped connection must not end the loop
             print("Trades not updated: %s" % e, flush=True)
+
+
+def tell(text):
+    print(text, flush=True)
+    d.screen(quiet=True)
+    state.update(news=text, news_id=state["news_id"] + 1)
 
 
 def stamp():
@@ -140,6 +147,7 @@ def main():
     print("Crypto terminal: %s\nStop with Ctrl+C." % url, flush=True)
     threading.Thread(target=loop, args=(max(5, a.every),), daemon=True).start()
     threading.Thread(target=follow, daemon=True).start()
+    threading.Thread(target=timed.watch, args=(tell,), daemon=True).start()
     if a.open and shutil.which("termux-open-url"):
         subprocess.Popen(["termux-open-url", url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:

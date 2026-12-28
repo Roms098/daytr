@@ -13,6 +13,7 @@ import time
 
 import desk as d
 import cryptocore as cc
+import timed
 
 TICKET_MS = 5 * 60 * 1000          # an unanswered ticket is thrown away after this
 VERBS = {"buy": "long", "long": "long", "sell": "short", "short": "short"}
@@ -23,6 +24,10 @@ buy btc stop 2% target 3R hold 4h risk 0.5
 yes / no             answer the ticket on screen
 close btc            get out now
 stop btc 48900       move a stop closer (never further away)
+up btc               timed practice: BTC is higher in 5 minutes
+down eth 1m 1        lower in 1 minute, for $1 of fake money
+timed                your timed win rate against break-even
+payout 92            the payout % you see in the app
 positions            open trades and their result now
 account              practice balance
 The size is worked out from your risk limit, so you never type a quantity.
@@ -150,7 +155,7 @@ class Terminal:
                 out, changed = self.answer(text.strip().lower().split(), seen)
             except Refused as e:
                 out = str(e)
-            except cc.CryptoError as e:
+            except (cc.CryptoError, ValueError) as e:
                 out = str(e)
             if changed:
                 d.screen(quiet=True)
@@ -173,6 +178,8 @@ class Terminal:
                 raise Refused("That was not the latest ticket, so nothing was placed. Ask for it again.")
             if (time.monotonic() - ask["at"]) * 1000 > TICKET_MS:
                 raise Refused("That ticket is over 5 minutes old, so nothing was placed. Ask for it again.")
+            if ask["do"] == "timed":
+                return timed.start(*ask["bet"]), True
             practice_only()
             if ask["do"] == "close":
                 now = open_trade(ask["coin"])
@@ -185,6 +192,16 @@ class Terminal:
             return ("Cancelled. Nothing was placed." if ask else "Nothing to cancel."), False
         if verb in ("help", "?"):
             return HELP, False
+        if verb in ("up", "down"):
+            bet = timed.parse(words, float(cc.load_config()["max_loss_per_trade_usd"]))
+            timed.settle()
+            text = timed.ticket(*bet)
+            self.question(do="timed", coin=bet[0], bet=bet)
+            return text, False
+        if verb == "timed" and len(words) == 1:
+            return "\n".join(timed.settle() + [timed.report()]), True
+        if verb == "payout":
+            return timed.set_payout(words[1] if len(words) == 2 else ""), True
         if verb in ("positions", "account"):
             if verb == "positions":
                 run("crypto-broker", "broker.py", "sync")
@@ -250,6 +267,10 @@ class Terminal:
 def main():
     d.init_config()
     term, seen = Terminal(), None
+    def tell(text):
+        d.screen(quiet=True)
+        print("\n%s\ndesk> " % text, end="", flush=True)
+    threading.Thread(target=timed.watch, args=(tell,), daemon=True).start()
     print("Practice trading. Balance and limits are in crypto/config.json. Type help, or quit to leave.")
     while True:
         try:

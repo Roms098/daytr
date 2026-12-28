@@ -50,6 +50,21 @@ average. The size comes from the limits in `crypto/config.json`, and a trade tha
 breaks them is blocked. Stops and targets are checked every minute while
 `./start.sh` runs, and caught up from past candles when you start it again.
 
+## Timed practice (fake money)
+
+Up or down trades like Pocket Option's, on real market prices.
+
+| Type | What happens |
+|---|---|
+| `up btc` | You win if BTC is higher in 5 minutes |
+| `down eth 1m 1` | Lower in 1 minute, for $1 |
+| `timed` | Your win rate next to the rate you need |
+| `payout 92` | Sets the payout % you see in the app |
+
+Type `yes` to start each one. It has its own $100, one trade at a time on each
+coin, and at most $1 a trade. After 100 trades it says if you beat break-even or
+if it could be luck. It cannot copy "OTC" charts: the platform makes those prices.
+
 ## Update
 
 ```sh

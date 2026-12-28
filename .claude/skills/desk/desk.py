@@ -136,6 +136,7 @@ s.addEventListener('pointerleave',()=>{c.setAttribute('hidden','');t.hidden=true
 
 def screen(notes=(), as_text=False, quiet=False):
     import terminal
+    import timed
     cfg = cc.load_config()
     now = cc.now_ms()
     notes = list(notes)
@@ -148,7 +149,7 @@ def screen(notes=(), as_text=False, quiet=False):
             notes.append("Open trades have no current price: " + (err or out).strip()[-200:])
     saved = lambda name: cc.read_json(cc.wpath(name), None)
     args = (summarise(cc.read_ledger(), cfg, now), cfg, positions, saved("pulse.json"), saved("scout.json"), now, notes)
-    more = {"simulated": bool(os.environ.get("CRYPTO_FAKE_EXCHANGE")), "ind_doc": saved("indicators.json")}
+    more = {"simulated": bool(os.environ.get("CRYPTO_FAKE_EXCHANGE")), "ind_doc": saved("indicators.json"), "timed_doc": timed.load()}
     if as_text:
         terminal.show(*args, **more)
         return
