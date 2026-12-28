@@ -13,11 +13,14 @@ import time
 
 import desk as d
 import cryptocore as cc
+import auto
 import timed
 
 TICKET_MS = 5 * 60 * 1000          # an unanswered ticket is thrown away after this
 VERBS = {"buy": "long", "long": "long", "sell": "short", "short": "short"}
-HELP = """buy btc              plan a trade that wins if BTC rises
+HELP = """auto                 which coins say long, short or wait now
+auto btc             the same for BTC, with a ready ticket if it is time
+buy btc              plan a trade that wins if BTC rises
 sell eth             plan a trade that wins if ETH falls
 buy btc stop 2% target 3R hold 4h risk 0.5
                      choose the stop, target, time limit, dollars to risk
@@ -125,8 +128,8 @@ def ticket_text(o, mc, signals=""):
     out = ["PRACTICE TICKET",
            "%s %s %s at the market, about %s" % ("Buy" if o["side"] == "long" else "Sell short", cc.fmt_qty(o["qty"], o.get("step")), o["coin"], P(o["entry"])),
            "Uses about %s, %dx leverage" % (d.money(o["margin"]), o["leverage"]),
-           "Stop %s: lose about %s" % (P(o["stop"]), d.money(o["loss_at_stop_usd"])),
-           "Target %s: make about %s" % (P(o["target"]), d.money(o["gain_at_target_usd"])),
+           "Stop loss (SL) %s: lose about %s" % (P(o["stop"]), d.money(o["loss_at_stop_usd"])),
+           "Take profit (TP) %s: make about %s" % (P(o["target"]), d.money(o["gain_at_target_usd"])),
            "Closes by %s at the latest" % d.when(o["exit_by"])]
     if mc:
         out.append("Replayed 10,000 times: target first %.0f%%, stop first %.0f%%, neither %.0f%%. Average after costs %+.2fR%s" % (
@@ -208,6 +211,8 @@ class Terminal:
             return run("crypto-broker", "broker.py", verb).strip(), verb == "positions"
         if verb in VERBS:
             return self.order(words)
+        if verb == "auto":
+            return self.auto(words)
         if verb == "close":
             return self.close(words)
         if verb == "stop":
@@ -234,13 +239,36 @@ class Terminal:
         return "Close your %s %s now, at about %s? Result so far %s (%+.2fR), before the closing fee.\nType yes to close it, or no to keep it." % (
             coin, p["side"], d.price(p["mark"], p.get("tick")), d.money(p["unrealized_usd"], True), p["r_now"]), False
 
-    def order(self, words):
-        plan, coin, side, risk = parse_order(words)
+    def auto(self, words):
+        """Long, short or wait. Only a coin whose signals have just agreed gets a ticket."""
+        if len(words) > 2:
+            raise Refused("Try: auto, or auto btc")
+        now = cc.now_ms()
+        if len(words) == 1:
+            good, bad = auto.look(auto.COINS, now)
+            if not good:
+                raise Refused("The prices did not load, so there is no answer. %s" % bad[0])
+            cc.write_json(cc.wpath("auto.json"), {"as_of": now, "coins": good})
+            ready = [r["coin"].lower() for r in good if r["state"] in ("long", "short")]
+            return "\n".join(["%s: %s (%s)" % (r["coin"], auto.word(r), auto.why(r)) for r in good]
+                             + (["%d coins did not load." % len(bad)] if bad else [])
+                             + ["For a ticket with SL and TP, type: auto %s" % ready[0] if ready else "Nothing to do now. Waiting is fine.", auto.record_line()]), True
+        good, bad = auto.look([coin_name(words[1])], now)
+        if bad:
+            raise Refused(bad[0])
+        r = good[0]
+        if r["state"] not in ("long", "short"):
+            return auto.explain(r), False
+        plan = ["plan", r["coin"], "--side", r["state"], "--manual", "--stop", "pct:%.4g" % r["stop_pct"], "--target", "%gR" % auto.ind.TARGET_R, "--hold", auto.HOLD]
+        return self.order(words, (plan, r["coin"], r["state"], None), "AUTO: %s. %s" % (auto.word(r), auto.record_line()))
+
+    def order(self, words, parsed=None, note=""):
+        plan, coin, side, risk = parsed or parse_order(words)
         practice_only()
         run("crypto-broker", "broker.py", "sync")
         held = open_trade(coin)
         if held:
-            if held["side"] != side and len(words) == 2:
+            if held["side"] != side and len(words) == 2 and not parsed:
                 return self.close(["close", coin])
             raise Refused("You already have a %s %s open. Close it first: close %s" % (coin, held["side"], coin.lower()))
         run("crypto-exit", "exit.py", *plan)
@@ -261,7 +289,7 @@ class Terminal:
         if code or not t.get("ready") or not t.get("paper") or (o.get("coin"), o.get("side")) != (coin, side):
             raise Refused("No ticket: %s." % ("; ".join(t.get("why_not") or []) or (err or "the order changed while it was being checked").strip()[-200:]))
         self.question(do="place", coin=coin, fingerprint=t["fingerprint"])
-        return ticket_text(o, mc, signals_line(coin, side)), False
+        return ticket_text(o, mc, note or signals_line(coin, side)), False
 
 
 def main():

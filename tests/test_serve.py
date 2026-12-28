@@ -53,6 +53,20 @@ class ServeTest(unittest.TestCase):
         self.assertEqual(self.ask("POST", "/scan", X_Desk="1")[0], 200)
         self.assertTrue(serve.wake.is_set())
 
+    def test_each_call_is_announced_once(self):
+        def calls(old, **states):
+            coins = [{"coin": c, "state": st, "candle": t, "hours": h} for c, (st, t, h) in states.items()]
+            serve.cc.write_json(os.path.join(self.dir.name, "auto.json"), {"coins": coins})
+            return serve.fresh_calls(old)
+        hour = serve.auto.HOUR
+        old, text = calls({}, BTC=("long", 5 * hour, 0), ETH=("wait", 5 * hour, 0))
+        self.assertIn("BTC: LONG", text)
+        self.assertNotIn("ETH", text)
+        old, text = calls(old, BTC=("long", 6 * hour, 1))          # the same call, one candle later
+        self.assertEqual(text, "")
+        old, text = calls(old, BTC=("short", 7 * hour, 0))
+        self.assertIn("BTC: SHORT", text)
+
 
 if __name__ == "__main__":
     unittest.main()

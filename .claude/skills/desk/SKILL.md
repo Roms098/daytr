@@ -51,6 +51,12 @@ terminal" so it opens as a link. Look for that title in the user's artifacts and
 update it instead of making a second one. Live prices cannot load inside an
 artifact, so say when the scan was made. Never share it for the user.
 
+`auto` in that prompt (or `auto.py`) answers "long or short?": one fixed rule on
+1-hour candles gives long, short or wait, with SL and TP. Always say with it that
+the rule lost money in its own test (`auto.py --test`), so it is for practice.
+Other rules tried on 28 Dec 2026 did no better than random entries: agreement on
+15m, agreement near EMA 21 on 15m and 1h, and RSI dips on 15m and 1h.
+
 The same prompt has timed up/down practice with fake money, like Pocket Option:
 `up btc`, `down eth 1m 1`, `timed`, `payout 92`. It settles on real market prices
 (`timed.py`, `crypto/timed.json`). Report its win rate next to break-even, and

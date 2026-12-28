@@ -37,6 +37,8 @@ Type in the page's command line, tap Buy or Sell on the Chart tab, or run
 
 | Type | What happens |
 |---|---|
+| `auto` | Ten coins: long, short or wait, right now |
+| `auto btc` | The same for BTC, with a ready ticket if it is time |
 | `buy btc` | A ticket for a trade that wins if BTC rises |
 | `sell eth` | A ticket for a trade that wins if ETH falls |
 | `buy btc stop 2% target 3R hold 4h risk 0.5` | The same, with your own settings |
@@ -44,6 +46,10 @@ Type in the page's command line, tap Buy or Sell on the Chart tab, or run
 | `close btc` | Asks, then closes at the price now |
 | `stop btc 48900` | Moves the stop closer |
 | `positions`, `account`, `help` | What it says |
+
+Every ticket already has a stop loss (SL) and take profit (TP). `auto` goes long or
+short only when four signals have just agreed on 1-hour candles. In its own test
+over about a year it lost money (-0.07R a trade), so use it to practise.
 
 Each ticket is replayed 10,000 times on past prices and says if it loses on
 average. The size comes from the limits in `crypto/config.json`, and a trade that

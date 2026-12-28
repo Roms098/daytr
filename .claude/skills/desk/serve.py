@@ -17,12 +17,13 @@ import time
 
 import desk as d
 import cryptocore as cc
+import auto
 import timed
 import trade
 
 wake = threading.Event()
 prompt = trade.Terminal()
-state = {"busy": False, "error": "", "news": "", "news_id": 0}
+state = {"busy": False, "error": "", "news": "", "news_id": 0, "news_at": 0}
 
 
 def scan():
@@ -38,10 +39,25 @@ def scan():
     print(state["error"] or "Scan done.", flush=True)
 
 
+def fresh_calls(old):
+    """Coins that turned to long or short since the last scan, as text for the page."""
+    doc = cc.read_json(cc.wpath("auto.json"), None) or {"coins": []}
+    calls = dict((r["coin"], (r["state"], r["candle"] - r["hours"] * auto.HOUR)) for r in doc["coins"] if r["state"] in ("long", "short"))
+    new = [r["coin"] for r in doc["coins"] if r["coin"] in calls and old.get(r["coin"]) != calls[r["coin"]]]
+    return calls, "\n".join("%s: %s now. For a ticket with SL and TP, type: auto %s" % (c, calls[c][0].upper(), c.lower()) for c in new)
+
+
 def loop(every):
+    calls = {}
     while True:
         wake.clear()
         scan()
+        try:
+            calls, text = fresh_calls(calls)
+            if text:
+                tell(text + "\n" + auto.record_line())
+        except Exception as e:
+            print("Long or short not updated: %s" % e, flush=True)
         wake.wait(every * 60)
 
 
@@ -63,7 +79,7 @@ def follow():
 def tell(text):
     print(text, flush=True)
     d.screen(quiet=True)
-    state.update(news=text, news_id=state["news_id"] + 1)
+    state.update(news=text, news_id=state["news_id"] + 1, news_at=time.time())
 
 
 def stamp():
@@ -107,7 +123,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             except OSError:
                 self.reply(200, WAIT, "text/html")
         elif self.path == "/state":
-            self.reply(200, json.dumps(dict(state, stamp=str(stamp()))).encode())
+            self.reply(200, json.dumps(dict(state, stamp=str(stamp()), news_new=time.time() - state["news_at"] < 60)).encode())
         else:
             self.reply(404, b"{}")
 
